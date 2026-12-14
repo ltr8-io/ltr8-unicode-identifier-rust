@@ -173,7 +173,7 @@ question of the text that should cost it most, at two sizes. The dearest are a l
 decomposition is long (U+FDFA is eighteen characters in NFKC), and a skeleton of such characters.
 The one place a read of text already in its form allocates is a run of more than four marks that the
 quick check cannot settle: the dependency's buffer then grows by doubling, which
-`a_long_run_of_marks_allocates_by_doubling` holds to tens of allocations for 100,000 marks.
+`allocations_are_counted` holds to tens of allocations for 100,000 marks.
 
 ## How much it costs
 

@@ -213,9 +213,8 @@ Each is easy to break silently; the test that holds it is named.
   alone, which the README says.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too, and a long run of marks allocates by doubling, never a mark
-  (`a_read_a_refusal_and_a_judgement_allocate_nothing`,
-  `what_makes_a_string_is_counted_for_what_it_is`,
-  `a_long_run_of_marks_allocates_by_doubling`).
+  (`allocations_are_counted`, which runs the three checks of `tests/allocations.rs` in turn, since
+  the tests of a file run at once and one counts another's allocations).
 - **The enums that may grow, and the errors' variants, are `#[non_exhaustive]`**, which a
   `compile_fail,E0004` or `compile_fail,E0639` doctest of `src/lib.rs` on each holds
   (`the_enums_that_may_grow_are_non_exhaustive` counts them, and `cargo test --doc` runs them).

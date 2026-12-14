@@ -43,9 +43,7 @@ fn count<R>(work: impl FnOnce() -> R) -> (R, usize) {
     (result, ALLOCATIONS.load(Ordering::SeqCst) - before)
 }
 
-#[test]
 fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
-    // One test alone: the harness runs others at once, and they would be counted.
     let profiles = [
         IdentifierProfile::builder().build().unwrap(),
         IdentifierProfile::builder()
@@ -159,7 +157,6 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
-#[test]
 fn what_makes_a_string_is_counted_for_what_it_is() {
     let parser = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
         .build()
@@ -178,7 +175,6 @@ fn what_makes_a_string_is_counted_for_what_it_is() {
 
 /// A text of many marks in a row costs the form a buffer that grows by doubling, and no allocation
 /// for each mark. The README says so: it is the one place a read of a text in its form allocates.
-#[test]
 fn a_long_run_of_marks_allocates_by_doubling() {
     let profile = IdentifierProfile::builder().build().unwrap();
     let text = format!("x{}", "\u{323}".repeat(100_000));
@@ -187,4 +183,13 @@ fn a_long_run_of_marks_allocates_by_doubling() {
     assert!(allocations <= 100, "{allocations}");
     let (_, allocations) = count(|| Unicode::latest().skeleton(&text).len());
     assert!(allocations <= 100, "{allocations}");
+}
+
+/// One test alone runs each in turn: the harness runs separate tests at once, on threads of one
+/// process, and what one allocates would be counted in another's window.
+#[test]
+fn allocations_are_counted() {
+    a_read_a_refusal_and_a_judgement_allocate_nothing();
+    what_makes_a_string_is_counted_for_what_it_is();
+    a_long_run_of_marks_allocates_by_doubling();
 }
