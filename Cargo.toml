@@ -1,0 +1,30 @@
+[package]
+name = "ltr8-unicode-identifier"
+# No version is agreed, and nothing is published. The owner sets both.
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.85"
+description = "Unicode identifiers and their security for Rust: UAX #31 profiles, UAX #15 normalization forms, and UTS #39 skeletons and restriction levels"
+license = "Apache-2.0"
+repository = "https://github.com/ltr8-io/ltr8-unicode-identifier-rust"
+readme = "README.md"
+keywords = ["unicode", "identifier", "normalization", "confusables", "uax31"]
+categories = ["text-processing", "parser-implementations", "no-std"]
+include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/NOTICE", "/README.md"]
+
+[dependencies]
+# Normalization alone: Rust's standard library has none. Every other table is the library's own,
+# generated from the hub's ucd/, so that no crate of another Unicode version judges a character.
+unicode-normalization = { version = "0.1.26", default-features = false }
+
+[dev-dependencies]
+# Reads the hub's conformance suite.
+serde_json = "1.0.30"
+
+[lints.rust]
+missing_debug_implementations = "deny"
+missing_docs = "deny"
+# The library forbids it in `src/lib.rs`. The one test that counts allocations allows it.
+unsafe_code = "deny"
+

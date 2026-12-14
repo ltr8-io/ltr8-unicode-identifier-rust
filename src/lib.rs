@@ -1,0 +1,107 @@
+//! Unicode identifiers and their security: UAX #31's identifier characters and profiles, UAX #15's
+//! normalization forms, and UTS #39's skeletons, restriction levels and joiner contexts.
+//!
+//! The crate is `#![no_std]` and needs `alloc`, where a text is made.
+//!
+//! # What may grow
+//!
+//! The enums of rules, constraints, forms, bases, levels and versions are `#[non_exhaustive]`, and
+//! so are the structs and the variants of the errors: a `match` outside the crate has an arm for
+//! what a later version adds, and a value is made by the library and not by a literal. Each of
+//! these does not compile:
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Rule;
+//! fn name(rule: Rule) -> u8 {
+//!     match rule {
+//!         Rule::Empty => 0,
+//!         Rule::NotNormalized => 1,
+//!         Rule::NotStartCharacter => 2,
+//!         Rule::JoinerOutOfContext => 3,
+//!         Rule::MedialAfterMedial => 4,
+//!         Rule::NotIdentifierCharacter => 5,
+//!         Rule::MedialAtEnd => 6,
+//!         Rule::RestrictedCharacter => 7,
+//!         Rule::EmptyStartSet => 8,
+//!         Rule::MedialAlsoStartOrContinue => 9,
+//!         Rule::InvisibleAddition => 10,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0639
+//! use ltr8_unicode_identifier::{Rule, Violation};
+//! let _ = Violation { rule: Rule::Empty, index: None, code_point: None };
+//! ```
+//!
+//! ```compile_fail,E0639
+//! use ltr8_unicode_identifier::{IdentifierError, Rule};
+//! let _ = IdentifierError::Syntax { rule: Rule::Empty, index: 0, value: None };
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Constraint;
+//! fn name(constraint: Constraint) -> u8 {
+//!     match constraint {
+//!         Constraint::MinLength => 0,
+//!         Constraint::MaxLength => 1,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Normalization;
+//! fn name(form: Normalization) -> u8 {
+//!     match form {
+//!         Normalization::None => 0,
+//!         Normalization::Nfc => 1,
+//!         Normalization::Nfd => 2,
+//!         Normalization::Nfkc => 3,
+//!         Normalization::Nfkd => 4,
+//!         Normalization::NfkcCasefold => 5,
+//!         Normalization::AsciiCasefold => 6,
+//!     }
+//! }
+//! ```
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+// The unit tests use what the standard library has.
+#[cfg(test)]
+extern crate std;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme {}
+
+mod error;
+mod joiner;
+mod lookup;
+mod normalization;
+mod parser;
+mod profile;
+mod properties;
+mod scope;
+#[rustfmt::skip]
+mod tables;
+mod unicode;
+
+pub use error::{
+    Constraint, IdentifierError, IncoherentProfile, ParseScriptError, ParseVersionError,
+    ParserBuildError, Rule, Violation,
+};
+pub use joiner::joiner_permitted;
+pub use normalization::Normalization;
+pub use parser::{IdentifierParser, IdentifierParserBuilder};
+pub use profile::{Base, IdentifierProfile, IdentifierProfileBuilder};
+pub use properties::{
+    UNICODE_VERSION, ZWJ, ZWNJ, bidi_class, general_category, is_default_ignorable, is_id_continue,
+    is_id_start, is_pattern_whitespace, is_virama, is_whitespace, is_xid_continue, is_xid_start,
+    joining_type,
+};
+pub use scope::{Collision, ConfusableScope};
+pub use tables::{BidiClass, GeneralCategory, JoiningType, Script};
+pub use unicode::{RestrictionLevel, Unicode, UnicodeVersion};

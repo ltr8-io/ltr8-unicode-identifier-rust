@@ -1,0 +1,719 @@
+//! Asks the library every case of the hub's conformance suite.
+//!
+//! The suite has one format, `identifier`: a text, or octets, read to the identifier it is. A case
+//! names the options of a parser, and the library's parser is made with them and asked through each
+//! way in that it has.
+
+mod suite;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use ltr8_unicode_identifier::{
+    Base, Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+};
+use serde_json::{Map, Value, json};
+use suite::{Answer, Asked, Case};
+
+/// What a read answers, in the suite's terms. An index is of bytes.
+#[derive(Debug, PartialEq)]
+enum Said {
+    Accepted(String),
+    Reason(&'static str, usize, Option<String>),
+    Constraint(&'static str),
+}
+
+/// The cases of each family at the commit that the suite is pinned to.
+const FAMILIES: [(&str, usize); 14] = [
+    ("choice-lengths", 90),
+    ("choice-octets", 257),
+    ("choice-surrogates", 39),
+    ("first-fault", 27),
+    ("forms", 238),
+    ("joiners", 107),
+    ("long-runs", 88),
+    ("no-joiners", 11),
+    ("options", 108),
+    ("profiles", 160),
+    ("properties", 466),
+    ("sampled", 60),
+    ("shapes", 85),
+    ("values", 74),
+];
+
+/// What the port declares it lacks, and the cases that each marks: its strings hold no lone
+/// surrogate. The capabilities `octets` and `joiners` are not lacked, and are run.
+const DECLARED: [(&str, usize); 1] = [("lone_surrogates", 39)];
+
+/// The capabilities that the README lists, and the number of cases that mark each.
+const CAPABILITIES: [(&str, usize); 3] =
+    [("joiners", 107), ("lone_surrogates", 39), ("octets", 257)];
+
+/// The capabilities that a case's content marks.
+fn marks(case: &Case) -> Vec<&'static str> {
+    let mut marked = Vec::new();
+    if matches!(case.asked, Asked::Octets(_)) {
+        marked.push("octets");
+    }
+    if case.lone_surrogates {
+        marked.push("lone_surrogates");
+    }
+    if let Asked::Text(text) = &case.asked {
+        let option = |name: &str, default: &str| {
+            case.options
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or(default)
+                .to_owned()
+        };
+        let continues = option("continue_base", "XID");
+        let form = option("normalization", "NFC");
+        if text.contains(['\u{200C}', '\u{200D}'])
+            && (continues == "XID" || continues == "ID")
+            && form != "NFKC_CASEFOLD"
+        {
+            marked.push("joiners");
+        }
+    }
+    marked
+}
+
+/// What running cases found.
+struct Run {
+    ran: usize,
+    skipped: BTreeMap<&'static str, usize>,
+    marked: BTreeMap<&'static str, usize>,
+    families: BTreeMap<String, usize>,
+    below_zero: usize,
+    options_refused: usize,
+    /// The id of each case that failed, a colon and what differed.
+    failures: Vec<String>,
+}
+
+/// Runs the cases as the suite is run: the port declares what it lacks and skips what that marks,
+/// and every other case is asked of the library. Every test of the reader goes through here.
+fn run(cases: &[Case]) -> Run {
+    let mut run = Run {
+        ran: 0,
+        skipped: BTreeMap::new(),
+        marked: BTreeMap::new(),
+        families: BTreeMap::new(),
+        below_zero: 0,
+        options_refused: 0,
+        failures: Vec::new(),
+    };
+    for case in cases {
+        let family = case.id.split('.').next().expect("a family");
+        *run.families.entry(family.to_owned()).or_default() += 1;
+        let capabilities = marks(case);
+        for capability in &capabilities {
+            *run.marked.entry(capability).or_default() += 1;
+        }
+        // The port declares that it lacks this one, and skips what it marks.
+        if let Some(lacked) = capabilities.iter().find(|name| **name == "lone_surrogates") {
+            *run.skipped.entry(lacked).or_default() += 1;
+            continue;
+        }
+        run.ran += 1;
+        if matches!(case.answer, Answer::Options) {
+            run.options_refused += 1;
+        }
+        if states_below_zero(&case.options) {
+            run.below_zero += 1;
+        }
+        if let Err(what) = judge(case) {
+            run.failures.push(format!("{}: {what}", case.id));
+        }
+    }
+    run
+}
+
+#[test]
+fn the_port_answers_every_case() {
+    let suite = suite::read(&suite::directory(
+        "ltr8-unicode-identifier",
+        "LTR8_HUB_UNICODE_IDENTIFIER",
+    ));
+    let run = run(&suite.cases);
+    let skips: usize = run.skipped.values().sum();
+    println!(
+        "{} files, {} cases run, {} passed, {skips} skipped ({:?}), {} faults",
+        suite.files,
+        run.ran,
+        run.ran - run.failures.len(),
+        run.skipped,
+        suite.faults.len()
+    );
+    assert!(suite.faults.is_empty(), "{:#?}", suite.faults);
+    assert!(
+        run.failures.is_empty(),
+        "{} failed: {:#?}",
+        run.failures.len(),
+        run.failures
+    );
+    // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
+    let families: BTreeMap<&str, usize> =
+        run.families.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(families, BTreeMap::from(FAMILIES));
+    assert_eq!(
+        (suite.files, suite.cases.len(), run.ran, skips),
+        (14, 1810, 1771, 39)
+    );
+    assert_eq!(
+        run.options_refused, 108,
+        "the cases of the options, each a refusal of them"
+    );
+    // The README's table of capabilities is held to the cases that mark each: the table is what
+    // the cases hold, a declaration that marks no case is a failure, and so is a skip that none
+    // marks.
+    let table: BTreeMap<&str, usize> = suite
+        .capabilities
+        .iter()
+        .map(|(name, count)| (name.as_str(), *count))
+        .collect();
+    assert_eq!(
+        table, run.marked,
+        "the README's table is what the cases mark"
+    );
+    assert_eq!(table, BTreeMap::from(CAPABILITIES));
+    assert_eq!(run.skipped, BTreeMap::from(DECLARED), "each skip is marked");
+    assert_eq!(
+        run.marked["octets"], 257,
+        "the cases of octets are run, and none is skipped"
+    );
+    assert_eq!(
+        run.marked["joiners"], 107,
+        "the host has the joiners as XID_Continue, and runs them"
+    );
+    assert_eq!(
+        run.below_zero, 6,
+        "the cases of a length below 0 are run, as refusals of the options"
+    );
+}
+
+/// Whether the options state a length below 0, which no `usize` holds.
+fn states_below_zero(options: &Map<String, Value>) -> bool {
+    ["min_length", "max_length"].iter().any(|name| {
+        options
+            .get(*name)
+            .and_then(Value::as_i64)
+            .is_some_and(|n| n < 0)
+    })
+}
+
+/// A suite of another version of the case format is refused, and the message names the one found.
+#[test]
+fn a_suite_of_another_version_is_refused_by_name() {
+    let readme = |line: &str| format!("# The suite\n\n{line}\n\n## The version\n");
+    assert_eq!(
+        suite::check_version(&readme(
+            "The cases are written to version 2 of the case format."
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        suite::check_version(&readme(
+            "The cases are written to version 3 of the case format."
+        )),
+        Err("the suite is of version 3 of the case format, and this reader reads 2".into())
+    );
+    assert_eq!(
+        suite::check_version("# The suite\n"),
+        Err("the suite's README states no version of the case format".into())
+    );
+}
+
+/// A suite that is not fetched fails the tests, and is never skipped.
+#[test]
+#[should_panic(expected = "run scripts/fetch-references.sh")]
+fn a_suite_that_is_not_fetched_fails() {
+    suite::cases_in(Path::new("/nonexistent/hub"));
+}
+
+fn text_case(input: &str, answer: Answer, options: Value) -> Case {
+    Case {
+        id: "a-case".into(),
+        format: "identifier".into(),
+        options: options.as_object().expect("an object").clone(),
+        asked: Asked::Text(input.into()),
+        answer,
+        lone_surrogates: false,
+    }
+}
+
+fn octets_case(octets: &[u8], answer: Answer) -> Case {
+    Case {
+        id: "an-octets-case".into(),
+        format: "identifier".into(),
+        options: Map::new(),
+        asked: Asked::Octets(octets.to_vec()),
+        answer,
+        lone_surrogates: false,
+    }
+}
+
+fn accepted(value: &str) -> Answer {
+    Answer::Accepted(Value::String(value.into()))
+}
+
+fn reason(reason: &str, index: usize) -> Answer {
+    Answer::Reason(reason.into(), Some(index), None)
+}
+
+fn reason_with_value(reason: &str, index: usize, value: &str) -> Answer {
+    Answer::Reason(
+        reason.into(),
+        Some(index),
+        Some(Value::String(value.into())),
+    )
+}
+
+fn constraint(name: &str) -> Answer {
+    Answer::Constraint(name.into())
+}
+
+fn options_case(options: Value) -> Case {
+    Case {
+        id: "an-options-case".into(),
+        format: "identifier".into(),
+        options: options.as_object().expect("an object").clone(),
+        asked: Asked::Options,
+        answer: Answer::Options,
+        lone_surrogates: false,
+    }
+}
+
+/// An option that the contract does not list, or of the wrong kind, is a fault, and no parser is
+/// made for it.
+#[test]
+fn a_case_of_an_option_not_known_fails() {
+    assert_eq!(
+        judge(&options_case(json!({ "max_length": 0 }))),
+        Ok(()),
+        "options that make no parser, as the case says"
+    );
+    let fault =
+        judge(&options_case(json!({ "max_length": 5, "allow_idn": true }))).expect_err("a fault");
+    assert!(
+        fault.contains("does not know the option allow_idn"),
+        "{fault}"
+    );
+    let fault = judge(&options_case(json!({ "max_length": "5" }))).expect_err("a fault");
+    assert!(fault.contains("no whole number"), "{fault}");
+    let fault = judge(&options_case(json!({ "medial": 5 }))).expect_err("a fault");
+    assert!(fault.contains("no text"), "{fault}");
+    let fault = judge(&options_case(json!({ "start_base": "UNICODE" }))).expect_err("a fault");
+    assert!(fault.contains("names no base"), "{fault}");
+    let fault = judge(&options_case(json!({ "normalization": "NFX" }))).expect_err("a fault");
+    assert!(fault.contains("names no form"), "{fault}");
+    // A text of a case with a lone surrogate cannot be an option of a case that is run.
+    let fault = judge(&options_case(json!({ "medial": [55296] }))).expect_err("a fault");
+    assert!(fault.contains("no text"), "{fault}");
+}
+
+/// A member of an answer that the contract does not name is a fault, and not left unread.
+#[test]
+fn an_unknown_member_of_an_answer_fails() {
+    let file = |case: &str| {
+        let text =
+            format!("{{\"family\": \"shapes\", \"about\": \"A.\", \"cases\": [\n{case}\n]}}\n");
+        let directory =
+            std::env::temp_dir().join(format!("ltr8-uid-reader-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("shapes.json");
+        std::fs::write(&path, text).unwrap();
+        let outcome = suite::read_one(&path);
+        std::fs::remove_dir_all(&directory).unwrap();
+        outcome
+    };
+    let right = r#"{"id": "shapes.a", "format": "identifier", "input": "a", "accepted": "a"}"#;
+    assert!(file(right).is_ok());
+    let extra = r#"{"id": "shapes.a", "format": "identifier", "input": "a", "accepted": "a", "written": "a"}"#;
+    assert!(file(extra).expect_err("a fault").contains("does not name"));
+    let refusal = r#"{"id": "shapes.a", "format": "identifier", "input": "", "refused": {"reason": "EMPTY", "index": 0, "extra": 1}}"#;
+    assert!(file(refusal).expect_err("a fault").contains("extra"));
+    let value = r#"{"id": "shapes.a", "format": "identifier", "value": {}, "written": "a"}"#;
+    assert!(file(value).is_err());
+    let both = r#"{"id": "shapes.a", "format": "identifier", "input": "a", "octets": "61", "accepted": "a"}"#;
+    assert!(file(both).expect_err("a fault").contains("two things"));
+    let neither = r#"{"id": "shapes.a", "format": "identifier", "input": "a"}"#;
+    assert!(file(neither).expect_err("a fault").contains("no answer"));
+    let id = r#"{"id": "forms.a", "format": "identifier", "input": "a", "accepted": "a"}"#;
+    assert!(
+        file(id)
+            .expect_err("a fault")
+            .contains("no id of the family")
+    );
+    let array = r#"{"id": "shapes.a", "format": "identifier", "input": [97], "accepted": "a"}"#;
+    assert!(file(array).expect_err("a fault").contains("no text"));
+    let null = r#"{"id": "shapes.a", "format": "identifier", "input": "a", "accepted": null}"#;
+    assert!(file(null).expect_err("a fault").contains("null"));
+}
+
+/// A stated index that is past the end of its text is a fault of the suite, and not an index
+/// that clamps.
+#[test]
+fn an_index_past_the_end_of_its_text_is_a_fault() {
+    let case = |index| text_case("a-", reason("NOT_IDENTIFIER_CHARACTER", index), json!({}));
+    assert!(judge(&case(1)).is_ok());
+    let fault = judge(&case(3)).expect_err("a fault");
+    assert!(fault.contains("past the end"), "{fault}");
+    // An index counts code points, and is held to the text's own length.
+    let case = |index| {
+        text_case(
+            "a\u{e9}-",
+            reason("NOT_IDENTIFIER_CHARACTER", index),
+            json!({}),
+        )
+    };
+    assert!(judge(&case(2)).is_ok());
+    let fault = judge(&case(4)).expect_err("a fault");
+    assert!(fault.contains("past the end"), "{fault}");
+    // An index of octets is held to the octets.
+    let case = |index| octets_case(b"a\xFF", reason("NOT_IDENTIFIER_CHARACTER", index));
+    assert!(judge(&case(1)).is_ok());
+    let fault = judge(&case(3)).expect_err("a fault");
+    assert!(fault.contains("past the end"), "{fault}");
+}
+
+/// A wrong answer in a case, of each member that a case can state, is found by the reader: the
+/// cases are run as the suite is, and exactly the wrong ones fail. The same is done to a copy of
+/// the whole suite by `scripts/test-planted.sh`, which runs the reader through its entry point.
+#[test]
+fn a_wrong_answer_fails() {
+    let none = || json!({});
+    // The right answers, so that each wrong one below fails for what it plants.
+    let rights = vec![
+        text_case("ab", accepted("ab"), none()),
+        text_case("e\u{301}", accepted("\u{e9}"), none()),
+        text_case("1a", reason("NOT_START_CHARACTER", 0), none()),
+        text_case("a-", reason("NOT_IDENTIFIER_CHARACTER", 1), none()),
+        text_case("a\u{e9}-", reason("NOT_IDENTIFIER_CHARACTER", 2), none()),
+        text_case(
+            "a\u{ff0d}-",
+            reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a--"),
+            json!({ "normalization": "NFKC" }),
+        ),
+        text_case("abc", constraint("max_length"), json!({ "max_length": 2 })),
+        text_case("a", constraint("min_length"), json!({ "min_length": 2 })),
+        text_case("a", Answer::Options, json!({ "max_length": 0 })),
+        octets_case(b"a\xFF", reason("NOT_IDENTIFIER_CHARACTER", 1)),
+        octets_case(b"\xFFa", reason("NOT_START_CHARACTER", 0)),
+        octets_case(b"ab", accepted("ab")),
+        text_case(
+            "a\u{2d}b",
+            reason("NOT_IDENTIFIER_CHARACTER", 1),
+            json!({ "medial": "" }),
+        ),
+        text_case("a-", reason("MEDIAL_AT_END", 1), json!({ "medial": "-" })),
+        text_case(
+            "a--b",
+            reason("MEDIAL_AFTER_MEDIAL", 2),
+            json!({ "medial": "-" }),
+        ),
+        text_case(
+            "a-b",
+            accepted("a-b"),
+            json!({ "medial": "-", "exclude": "q" }),
+        ),
+    ];
+    let mut cases: Vec<Case> = Vec::new();
+    for (n, right) in rights.iter().enumerate() {
+        let mut copy = copy_of(right);
+        copy.id = format!("right.{n}");
+        cases.push(copy);
+    }
+    let right = run(&cases);
+    assert_eq!(right.failures, Vec::<String>::new());
+    let mut planted: Vec<String> = Vec::new();
+    let mut plant = |mutate: &dyn Fn(&mut Case), from: usize| {
+        let mut case = copy_of(&rights[from]);
+        mutate(&mut case);
+        case.id = format!("wrong.{}", planted.len());
+        planted.push(case.id.clone());
+        cases.push(case);
+    };
+    // The value read: the last character, the first, and one that is nothing.
+    plant(&|c| c.answer = accepted("ac"), 0);
+    plant(&|c| c.answer = accepted("bb"), 0);
+    plant(&|c| c.answer = accepted("e\u{301}"), 1);
+    plant(&|c| c.answer = accepted(""), 0);
+    // The verdict, each way.
+    plant(&|c| c.answer = reason("EMPTY", 0), 0);
+    plant(&|c| c.answer = accepted("a-"), 3);
+    plant(&|c| c.answer = accepted("a"), 6);
+    plant(&|c| c.answer = accepted("a"), 7);
+    plant(&|c| c.answer = Answer::Options, 0);
+    plant(&|c| c.answer = accepted("a"), 8);
+    plant(&|c| c.answer = accepted("a"), 9);
+    // A reason, of each kind that the rights have.
+    plant(&|c| c.answer = reason("NOT_START_CHARACTER", 1), 3);
+    plant(&|c| c.answer = reason("MEDIAL_AT_END", 0), 2);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 2);
+    plant(&|c| c.answer = reason("MEDIAL_AFTER_MEDIAL", 1), 13);
+    plant(&|c| c.answer = reason("MEDIAL_AT_END", 2), 14);
+    plant(&|c| c.answer = reason("JOINER_OUT_OF_CONTEXT", 1), 13);
+    // An index: one on, one before, past a character beyond ASCII, of octets, and of octets before.
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 3);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 3);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 1), 4);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 3), 4);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 9);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 9);
+    plant(&|c| c.answer = reason("NOT_START_CHARACTER", 1), 10);
+    // A value of a refusal: another, the same with the index beside it, none where there is one,
+    // and one where there is none.
+    plant(
+        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a-+"),
+        5,
+    );
+    plant(
+        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 2, "a--"),
+        5,
+    );
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 1), 5);
+    plant(
+        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a-"),
+        3,
+    );
+    // A constraint, and each option's name for it.
+    plant(&|c| c.answer = constraint("min_length"), 6);
+    plant(&|c| c.answer = constraint("max_length"), 7);
+    // The options of a case: one that makes no parser, said to make one, and the reverse.
+    plant(&|c| c.options = Map::new(), 8);
+    plant(
+        &|c| c.options = json!({ "max_length": 2 }).as_object().unwrap().clone(),
+        7,
+    );
+    plant(
+        &|c| c.options = json!({ "min_length": 2 }).as_object().unwrap().clone(),
+        6,
+    );
+    // What is asked: the octets, and the text.
+    plant(&|c| c.asked = Asked::Octets(b"a".to_vec()), 9);
+    plant(&|c| c.asked = Asked::Text("a".into()), 3);
+    let found = run(&cases);
+    let failed: Vec<&str> = found
+        .failures
+        .iter()
+        .map(|failure| failure.split(':').next().expect("an id"))
+        .collect();
+    assert_eq!(failed, planted, "exactly the wrong answers fail, in order");
+    assert_eq!(found.ran, cases.len());
+}
+
+/// A copy of a case, which `Case` has no `Clone` for.
+fn copy_of(from: &Case) -> Case {
+    Case {
+        id: from.id.clone(),
+        format: from.format.clone(),
+        options: from.options.clone(),
+        asked: match &from.asked {
+            Asked::Text(text) => Asked::Text(text.clone()),
+            Asked::Octets(octets) => Asked::Octets(octets.clone()),
+            other => panic!("{other:?}"),
+        },
+        answer: match &from.answer {
+            Answer::Accepted(value) => Answer::Accepted(value.clone()),
+            Answer::Reason(name, index, value) => {
+                Answer::Reason(name.clone(), *index, value.clone())
+            }
+            Answer::Constraint(name) => Answer::Constraint(name.clone()),
+            Answer::Options => Answer::Options,
+        },
+        lone_surrogates: false,
+    }
+}
+
+/// How the library is asked of a text, and what each way in answers.
+#[derive(Debug)]
+enum Way {
+    Str,
+    Bytes,
+    Owned,
+    Vector,
+}
+
+fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierError>) -> Said {
+    match result {
+        Ok(value) => Said::Accepted(value.into_owned()),
+        Err(IdentifierError::Syntax {
+            rule, index, value, ..
+        }) => Said::Reason(rule.name(), index, value),
+        Err(IdentifierError::Constraint { constraint, .. }) => Said::Constraint(constraint.name()),
+        Err(other) => panic!("an error that the contract does not name: {other:?}"),
+    }
+}
+
+/// The text of a value of the case: a string. An array is a lone surrogate, which a case that is
+/// run does not hold.
+fn text_of(value: &Value, what: &str) -> Result<String, String> {
+    match value {
+        Value::String(text) => Ok(text.clone()),
+        other => Err(format!("{what} is no text: {other}")),
+    }
+}
+
+/// The byte index of an index of code points into a text, which is held to the text's length.
+fn byte_index(text: &str, index: usize) -> Result<usize, String> {
+    let mut at = 0;
+    let mut chars = text.chars();
+    for _ in 0..index {
+        match chars.next() {
+            Some(c) => at += c.len_utf8(),
+            None => return Err(format!("the index {index} is past the end of the text")),
+        }
+    }
+    Ok(at)
+}
+
+/// The parser that a case's options make, or that they make none.
+fn make(options: &Map<String, Value>) -> Result<Option<IdentifierParser>, String> {
+    let base = |name: &str, value: &Value| match value.as_str() {
+        Some("XID") => Ok(Base::Xid),
+        Some("ID") => Ok(Base::Id),
+        Some("ASCII") => Ok(Base::Ascii),
+        Some("NONE") => Ok(Base::None),
+        _ => Err(format!("{name}: {value} names no base")),
+    };
+    let form = |value: &Value| {
+        Ok(match value.as_str() {
+            Some("NONE") => Normalization::None,
+            Some("NFC") => Normalization::Nfc,
+            Some("NFD") => Normalization::Nfd,
+            Some("NFKC") => Normalization::Nfkc,
+            Some("NFKD") => Normalization::Nfkd,
+            Some("NFKC_CASEFOLD") => Normalization::NfkcCasefold,
+            Some("ASCII_CASEFOLD") => Normalization::AsciiCasefold,
+            _ => return Err(format!("normalization: {value} names no form")),
+        })
+    };
+    let mut profile = IdentifierProfile::builder();
+    let (mut min_length, mut max_length) = (None, None);
+    for (name, value) in options {
+        let set = || text_of(value, &format!("the option {name}"));
+        match name.as_str() {
+            "start_base" => profile = profile.start_base(base(name, value)?),
+            "continue_base" => profile = profile.continue_base(base(name, value)?),
+            "start_add" => profile = profile.start_add(&set()?),
+            "continue_add" => profile = profile.continue_add(&set()?),
+            "medial" => profile = profile.medial(&set()?),
+            "exclude" => profile = profile.exclude(&set()?),
+            "normalization" => profile = profile.normalization(form(value)?),
+            "min_length" | "max_length" => {
+                let Some(n) = value.as_i64() else {
+                    return Err(format!("{name}: {value} is no whole number"));
+                };
+                let slot = if name == "min_length" {
+                    &mut min_length
+                } else {
+                    &mut max_length
+                };
+                *slot = Some(n);
+            }
+            other => return Err(format!("this reader does not know the option {other}")),
+        }
+    }
+    // A length below 0 is none that a `usize` holds, and that is the port's refusal.
+    if [min_length, max_length].iter().flatten().any(|n| *n < 0) {
+        return Ok(None);
+    }
+    let Ok(profile) = profile.build() else {
+        return Ok(None);
+    };
+    let mut parser = IdentifierParser::builder(profile);
+    if let Some(n) = min_length {
+        parser = parser.min_length(usize::try_from(n).expect("a length"));
+    }
+    if let Some(n) = max_length {
+        parser = parser.max_length(usize::try_from(n).expect("a length"));
+    }
+    Ok(parser.build().ok())
+}
+
+/// Asks the library what the case asks, and holds each answer to the case.
+fn judge(case: &Case) -> Result<(), String> {
+    if case.format != "identifier" {
+        return Err(format!(
+            "the format {} is not one the suite lists",
+            case.format
+        ));
+    }
+    let made = make(&case.options)?;
+    let parser = match (&case.answer, made) {
+        (Answer::Options, None) => return Ok(()),
+        (Answer::Options, Some(_)) => return Err("the options make a parser".into()),
+        (_, None) => return Err("the options make no parser".into()),
+        (_, Some(parser)) => parser,
+    };
+    // What each way in answers.
+    let answers: Vec<(Way, Said)> = match &case.asked {
+        Asked::Text(text) => {
+            let owned = text.clone();
+            vec![
+                (Way::Str, said(parser.parse(text.as_str()))),
+                (Way::Bytes, said(parser.parse(text.as_bytes()))),
+                (Way::Owned, said(parser.parse(&owned))),
+                (Way::Vector, said(parser.parse(&text.as_bytes().to_vec()))),
+            ]
+        }
+        Asked::Octets(octets) => vec![
+            (Way::Bytes, said(parser.parse(octets.as_slice()))),
+            (Way::Vector, said(parser.parse(octets))),
+        ],
+        other => return Err(format!("{other:?} is a case that this port does not run")),
+    };
+    // A refusal's index is in code points of the text, or of the value where it holds one, and
+    // octets for a case of octets.
+    let expected = match &case.answer {
+        Answer::Accepted(value) => Said::Accepted(text_of(value, "`accepted`")?),
+        Answer::Constraint(name) => match name.as_str() {
+            "min_length" => Said::Constraint(Constraint::MinLength.name()),
+            "max_length" => Said::Constraint(Constraint::MaxLength.name()),
+            other => return Err(format!("the constraint {other} is none the contract lists")),
+        },
+        Answer::Reason(name, index, value) => {
+            let Some(index) = index else {
+                return Err("a refusal of a reason states no index".into());
+            };
+            let value = value.as_ref().map(|v| text_of(v, "`value`")).transpose()?;
+            let name = reason_named(name)?;
+            let index = match (&case.asked, &value) {
+                (Asked::Octets(octets), _) => {
+                    if *index > octets.len() {
+                        return Err(format!("the index {index} is past the end of the octets"));
+                    }
+                    *index
+                }
+                (Asked::Text(_), Some(value)) => byte_index(value, *index)?,
+                (Asked::Text(text), None) => byte_index(text, *index)?,
+                _ => return Err("a case that asks nothing refuses a reason".into()),
+            };
+            Said::Reason(name, index, value)
+        }
+        Answer::Options => return Err("unreachable".into()),
+    };
+    for (way, said) in answers {
+        if said != expected {
+            return Err(format!(
+                "{way:?} answered {said:?}, and the case states {expected:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The name of a reason of the contract's table, as the library spells it.
+fn reason_named(name: &str) -> Result<&'static str, String> {
+    [
+        "EMPTY",
+        "NOT_START_CHARACTER",
+        "JOINER_OUT_OF_CONTEXT",
+        "MEDIAL_AFTER_MEDIAL",
+        "NOT_IDENTIFIER_CHARACTER",
+        "MEDIAL_AT_END",
+    ]
+    .into_iter()
+    .find(|known| *known == name)
+    .ok_or_else(|| format!("the reason {name} is none the contract lists"))
+}
