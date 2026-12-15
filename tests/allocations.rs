@@ -1,0 +1,330 @@
+//! What allocates. A read of a text already in its form, a refusal that holds no value, a
+//! judgement, a property and a level allocate nothing, on refused texts too. A form that changes
+//! the text makes the value, and a skeleton makes its string: those are counted for what they are.
+//!
+//! The count is of the process, so this stands alone in its file, and it holds the one `unsafe`
+//! of the repository: the system allocator, wrapped to count.
+
+#![allow(unsafe_code)]
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ltr8_unicode_identifier::{
+    Base, IdentifierError, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel,
+    Script, Unicode, bidi_class, general_category, is_xid_continue, joiner_permitted,
+};
+
+struct Counting;
+
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+/// The bytes that are allocated and not yet freed.
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: every call is passed on to the system allocator unchanged.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        LIVE.fetch_add(layout.size(), Ordering::SeqCst);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size(), Ordering::SeqCst);
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        LIVE.fetch_add(size, Ordering::SeqCst);
+        LIVE.fetch_sub(layout.size(), Ordering::SeqCst);
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+/// What a piece of work makes and keeps: its result, the allocations it made, and the bytes that
+/// are still allocated when it returns, which are its result's.
+fn keep<R>(work: impl FnOnce() -> R) -> (R, usize, usize) {
+    let (allocations, live) = (
+        ALLOCATIONS.load(Ordering::SeqCst),
+        LIVE.load(Ordering::SeqCst),
+    );
+    let result = work();
+    (
+        result,
+        ALLOCATIONS.load(Ordering::SeqCst) - allocations,
+        LIVE.load(Ordering::SeqCst) - live,
+    )
+}
+
+fn count<R>(work: impl FnOnce() -> R) -> (R, usize) {
+    let before = ALLOCATIONS.load(Ordering::SeqCst);
+    let result = work();
+    (result, ALLOCATIONS.load(Ordering::SeqCst) - before)
+}
+
+fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
+    let profiles = [
+        IdentifierProfile::builder().build().unwrap(),
+        IdentifierProfile::builder()
+            .medial("-")
+            .normalization(Normalization::None)
+            .build()
+            .unwrap(),
+        IdentifierProfile::builder()
+            .continue_base(Base::Ascii)
+            .normalization(Normalization::NfkcCasefold)
+            .build()
+            .unwrap(),
+        IdentifierProfile::builder()
+            .normalization(Normalization::AsciiCasefold)
+            .build()
+            .unwrap(),
+    ];
+    let parsers: Vec<IdentifierParser> = profiles
+        .iter()
+        .map(|profile| {
+            IdentifierParser::builder(profile.clone())
+                .max_length(512)
+                .build()
+                .unwrap()
+        })
+        .collect();
+    let long = "a".repeat(500);
+    let marks = format!("a{}", "\u{301}".repeat(3));
+    let texts: Vec<&[u8]> = vec![
+        b"",
+        b"a",
+        b"abc_123",
+        b"1a",
+        b"a-",
+        b"a--b",
+        b"a-b",
+        b"a b",
+        b"\xFF",
+        b"a\xFF",
+        b"ab\xE2\x82",
+        "caf\u{e9}".as_bytes(),
+        "\u{43f}\u{440}\u{438}\u{43c}\u{435}\u{440}".as_bytes(),
+        "a\u{200D}".as_bytes(),
+        "\u{915}\u{94d}\u{200D}".as_bytes(),
+        "\u{628}\u{200C}\u{645}".as_bytes(),
+        "\u{1F600}".as_bytes(),
+        long.as_bytes(),
+        marks.as_bytes(),
+    ];
+    // The texts that a profile's form changes make a value, which is counted below.
+    let changed: Vec<Vec<bool>> = profiles
+        .iter()
+        .map(|profile| {
+            texts
+                .iter()
+                .map(|text| {
+                    core::str::from_utf8(text)
+                        .is_ok_and(|text| !profile.normalization().is_normalized(text))
+                })
+                .collect()
+        })
+        .collect();
+    assert!(changed.iter().flatten().filter(|&&yes| yes).count() >= 4);
+    let unicode = Unicode::latest();
+    let (_, allocations) = count(|| {
+        for (ti, text) in texts.iter().enumerate() {
+            for (pi, parser) in parsers.iter().enumerate() {
+                let _ = pi;
+                // A refusal, or a read: a text already in its form is borrowed, and a refusal that
+                // holds no value makes none. Those that the form changes are counted below.
+                if !changed[pi][ti] {
+                    let _ = parser.parse(text).is_ok();
+                }
+            }
+            let Ok(text) = core::str::from_utf8(text) else {
+                continue;
+            };
+            for profile in &profiles {
+                let _ = profile.violation(text);
+                let _ = profile.identifier_end(text, 0);
+                let _ = profile.is_identifier_character('a');
+            }
+            for level in RestrictionLevel::ALL {
+                let _ = unicode.admits(*level, text);
+                let _ = unicode.admits_also(
+                    *level,
+                    text,
+                    &[&[Script::Latin], &[Script::Han, Script::Katakana]],
+                );
+            }
+            let _ = unicode.restriction_level(text);
+            let _ = unicode.restricted_character(text, &profiles[0]);
+            let _ = unicode.confusable(text, "abc");
+            for form in Normalization::ALL {
+                let _ = form.is_normalized(text);
+            }
+            for (index, _) in text.char_indices() {
+                let _ = joiner_permitted(text, index);
+            }
+            for c in text.chars() {
+                let _ = (
+                    general_category(c),
+                    bidi_class(c),
+                    is_xid_continue(c),
+                    unicode.is_identifier_allowed(c),
+                );
+                let _ = unicode.script_extensions(c);
+            }
+        }
+    });
+    assert_eq!(allocations, 0);
+}
+
+/// A text that is kept holds no more than its size: a value, `Syntax.value`, a skeleton and the
+/// names of a scope. Its capacity is its length and the bytes still held are its length. A string
+/// collected from an iterator would keep up to twice what it needs, so a form's text is shrunk.
+/// The allocations are counted exactly only where the size is known before the text is made: a
+/// copy, and the names of a scope. A form's text is made by the dependency, whose buffers grow
+/// by its own rule, so only its bytes are asserted there.
+fn what_is_kept_holds_no_more_than_its_size() {
+    let nfkc = IdentifierProfile::builder()
+        .normalization(Normalization::Nfkc)
+        .build()
+        .unwrap();
+    let parser = IdentifierParser::builder(nfkc)
+        .max_length(2048)
+        .build()
+        .unwrap();
+    // A form that changes nothing in a text is a copy, of known size: one allocation of it.
+    let plain = "a".repeat(600);
+    let (value, allocations, bytes) = keep(|| Normalization::None.apply(&plain).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    let (value, allocations, bytes) = keep(|| Normalization::Nfkc.apply(&plain).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    // Every form that changes a text keeps it at its size: capacity is length, and the bytes held
+    // are its length. Each has a text it changes, of a size no power of two would fit.
+    for (form, text) in [
+        (Normalization::Nfc, "e\u{301}".repeat(600)),
+        (Normalization::Nfd, "\u{e9}".repeat(600)),
+        (Normalization::Nfkc, "\u{ff21}".repeat(600)),
+        (Normalization::Nfkd, "\u{ff21}".repeat(600)),
+        (Normalization::NfkcCasefold, "A".repeat(600)),
+        (Normalization::NfkcCasefold, "\u{c9}\u{ad}".repeat(300)),
+        (Normalization::AsciiCasefold, "A".repeat(600)),
+    ] {
+        let (value, _, bytes) = keep(|| form.apply(&text).into_owned());
+        assert_ne!(value, text, "{form:?} changes the text");
+        assert_eq!(
+            (value.capacity(), bytes),
+            (value.len(), value.len()),
+            "{form:?}"
+        );
+    }
+    // A form that changes the text is collected, then shrunk: its size, in bytes.
+    let wide = "\u{ff21}".repeat(600);
+    let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
+    assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
+    let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
+    assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
+    let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
+    let IdentifierError::Syntax {
+        value: Some(value),
+        index,
+        ..
+    } = error
+    else {
+        panic!("a refusal that holds the value")
+    };
+    assert_eq!(
+        (index, value.len(), value.capacity(), bytes),
+        (600, 601, 601, 601)
+    );
+    assert!(allocations >= 1);
+    // The decomposition of U+FDFA is 21 times its text, and what is kept is the text alone.
+    let long = format!("{}!", "\u{fdfa}".repeat(600));
+    let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&long).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), bytes),
+        (19_801, 19_801, 19_801)
+    );
+    let big = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::Nfkc)
+            .build()
+            .unwrap(),
+    )
+    .max_length(2048)
+    .build()
+    .unwrap();
+    let (error, _, bytes) = keep(|| big.parse(&long[..1800]).unwrap_err());
+    let IdentifierError::Syntax {
+        value: Some(value), ..
+    } = error
+    else {
+        panic!("a value")
+    };
+    assert_eq!((value.capacity(), bytes), (value.len(), value.len()));
+    let unicode = Unicode::latest();
+    let (skeleton, _, bytes) = keep(|| unicode.skeleton(&long));
+    assert_eq!(
+        (skeleton.capacity(), bytes),
+        (skeleton.len(), skeleton.len())
+    );
+    let latin_and_cyrillic = "p\u{430}".repeat(500);
+    let (skeleton, _, bytes) = keep(|| unicode.skeleton(&latin_and_cyrillic));
+    assert_eq!(
+        (skeleton.len(), skeleton.capacity(), bytes),
+        (1000, 1000, 1000)
+    );
+    // A scope keeps a skeleton and a name, each shrunk to its size. The count of allocations is the
+    // skeleton's, which grows with the name, so only the bytes are held: a name of 1,000 bytes
+    // keeps 2 x 999 more than one of 1, over the same node of the tree.
+    let kept = |name: &str| {
+        let mut scope = unicode.confusable_scope();
+        let ((), allocations, bytes) = keep(|| {
+            let _ = scope.add(name);
+        });
+        (allocations, bytes)
+    };
+    // A collision holds the name kept and the name added, each at its size.
+    let mut scope = unicode.confusable_scope();
+    assert!(scope.add(&"p".repeat(700)).is_none());
+    let (collision, _, bytes) = keep(|| scope.add(&format!("{}\u{440}", "p".repeat(699))));
+    let collision = collision.expect("a collision");
+    assert_eq!((collision.first.len(), collision.second.len()), (700, 701));
+    assert_eq!(
+        (
+            collision.first.capacity(),
+            collision.second.capacity(),
+            bytes
+        ),
+        (700, 701, 700 + 701)
+    );
+    let (one, many) = (kept("a"), kept(&"a".repeat(1000)));
+    assert_eq!(many.1 - one.1, 2 * 999);
+}
+
+/// A text of many marks in a row costs the form a buffer that grows by doubling, and no allocation
+/// for each mark. The README says so: it is the one place a read of a text in its form allocates.
+fn a_long_run_of_marks_allocates_by_doubling() {
+    let profile = IdentifierProfile::builder().build().unwrap();
+    let text = format!("x{}", "\u{323}".repeat(100_000));
+    let (verdict, allocations) = count(|| profile.violation(&text));
+    assert!(verdict.is_none());
+    assert!(allocations <= 100, "{allocations}");
+    let (_, allocations) = count(|| Unicode::latest().skeleton(&text).len());
+    assert!(allocations <= 100, "{allocations}");
+}
+
+/// One test alone runs each in turn: the harness runs separate tests at once, on threads of one
+/// process, and what one allocates would be counted in another's window.
+#[test]
+fn allocations_are_counted() {
+    a_read_a_refusal_and_a_judgement_allocate_nothing();
+    what_is_kept_holds_no_more_than_its_size();
+    a_long_run_of_marks_allocates_by_doubling();
+}

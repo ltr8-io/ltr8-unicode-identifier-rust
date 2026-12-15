@@ -1,0 +1,324 @@
+//! The refusals: why a text is no identifier, which length a parser declines, why a profile is
+//! incoherent, and why options make no parser.
+//!
+//! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number, and
+//! never a character of what was refused, so that a program can log either. Two fields hold text,
+//! which a caller reads by name: `value` of [`IdentifierError::Syntax`], and the code point of a
+//! [`Violation`].
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+/// Why a text is no identifier, or why a profile is incoherent. Each is named as in the hub's
+/// documents, `NOT_START_CHARACTER` and so on, and is shown so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Rule {
+    /// There is no character, in the text or after its form.
+    Empty,
+    /// The text is not in the profile's form.
+    NotNormalized,
+    /// The first character starts no identifier.
+    NotStartCharacter,
+    /// A U+200C or U+200D that is a continue character stands in no permitted context.
+    JoinerOutOfContext,
+    /// A medial character follows another.
+    MedialAfterMedial,
+    /// A later character is neither a continue nor a medial character.
+    NotIdentifierCharacter,
+    /// The last character is a medial one.
+    MedialAtEnd,
+    /// A character that UTS #39 restricts and the profile does not add.
+    RestrictedCharacter,
+    /// No character is a start character of the profile.
+    EmptyStartSet,
+    /// A medial character is a start or a continue character.
+    MedialAlsoStartOrContinue,
+    /// A character that cannot be seen is added to the profile.
+    InvisibleAddition,
+}
+
+impl Rule {
+    /// The name the hub's documents give the rule: `NOT_START_CHARACTER`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Rule::Empty => "EMPTY",
+            Rule::NotNormalized => "NOT_NORMALIZED",
+            Rule::NotStartCharacter => "NOT_START_CHARACTER",
+            Rule::JoinerOutOfContext => "JOINER_OUT_OF_CONTEXT",
+            Rule::MedialAfterMedial => "MEDIAL_AFTER_MEDIAL",
+            Rule::NotIdentifierCharacter => "NOT_IDENTIFIER_CHARACTER",
+            Rule::MedialAtEnd => "MEDIAL_AT_END",
+            Rule::RestrictedCharacter => "RESTRICTED_CHARACTER",
+            Rule::EmptyStartSet => "EMPTY_START_SET",
+            Rule::MedialAlsoStartOrContinue => "MEDIAL_ALSO_START_OR_CONTINUE",
+            Rule::InvisibleAddition => "INVISIBLE_ADDITION",
+        }
+    }
+
+    /// What is wrong, in words, for a message.
+    const fn words(self) -> &'static str {
+        match self {
+            Rule::Empty => "no character",
+            Rule::NotNormalized => "the text is not in the form of the profile",
+            Rule::NotStartCharacter => "a first character that starts no identifier",
+            Rule::JoinerOutOfContext => "a joiner in no permitted context",
+            Rule::MedialAfterMedial => "a medial character after a medial character",
+            Rule::NotIdentifierCharacter => "a character that is no identifier character",
+            Rule::MedialAtEnd => "a medial character at the end",
+            Rule::RestrictedCharacter => "a character that UTS #39 restricts",
+            Rule::EmptyStartSet => "no start character",
+            Rule::MedialAlsoStartOrContinue => "a medial character that starts or continues",
+            Rule::InvisibleAddition => "an addition that cannot be seen",
+        }
+    }
+}
+
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
+/// What is wrong with a text as an identifier of a profile, or with a profile: a rule, and where.
+///
+/// The index counts bytes of UTF-8 from the start of the text, and stands before the character.
+/// It is `None` for a text with no place to blame (an empty text, one not in its form) and for a
+/// profile. The code point is the character at the index, and it is the only part of a text that
+/// a violation holds: `Display` and `Debug` leave it out.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Violation {
+    /// What is wrong.
+    pub rule: Rule,
+    /// Where, in bytes, or `None` where there is no place.
+    pub index: Option<usize>,
+    /// The character there, or `None` where there is none.
+    pub code_point: Option<char>,
+}
+
+impl Violation {
+    pub(crate) const fn new(rule: Rule, index: Option<usize>, code_point: Option<char>) -> Self {
+        Violation {
+            rule,
+            index,
+            code_point,
+        }
+    }
+}
+
+impl fmt::Display for Violation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.index {
+            Some(index) => write!(f, "{} ({}), at byte {index}", self.rule.words(), self.rule),
+            None => write!(f, "{} ({})", self.rule.words(), self.rule),
+        }
+    }
+}
+
+impl fmt::Debug for Violation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The character is left out: a log of a refusal is a log of the text, otherwise.
+        f.debug_struct("Violation")
+            .field("rule", &self.rule)
+            .field("index", &self.index)
+            .field("code_point", &self.code_point.map(|_| ".."))
+            .finish()
+    }
+}
+
+/// A profile that admits nothing or is ambiguous, with everything that is wrong with it, in the
+/// order of the hub's `docs/answers.md`: the empty start set, then each medial character that
+/// starts or continues, then each invisible addition.
+#[derive(Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct IncoherentProfile {
+    violations: Vec<Violation>,
+}
+
+impl IncoherentProfile {
+    pub(crate) fn new(violations: Vec<Violation>) -> Self {
+        debug_assert!(!violations.is_empty());
+        IncoherentProfile { violations }
+    }
+
+    /// Everything that is wrong, each with no index.
+    #[must_use]
+    pub fn violations(&self) -> &[Violation] {
+        &self.violations
+    }
+}
+
+impl fmt::Display for IncoherentProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the profile is incoherent: ")?;
+        for (n, violation) in self.violations.iter().enumerate() {
+            if n > 0 {
+                f.write_str("; ")?;
+            }
+            write!(f, "{}", violation.rule)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for IncoherentProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IncoherentProfile")
+            .field("violations", &self.violations)
+            .finish()
+    }
+}
+
+impl core::error::Error for IncoherentProfile {}
+
+/// The option of a parser that a text breaks: a length, in bytes of UTF-8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Constraint {
+    /// The text is shorter than the parser's `min_length`.
+    MinLength,
+    /// The text is longer than the parser's `max_length`.
+    MaxLength,
+}
+
+impl Constraint {
+    /// The name of the option: `min_length` or `max_length`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Constraint::MinLength => "min_length",
+            Constraint::MaxLength => "max_length",
+        }
+    }
+}
+
+impl fmt::Display for Constraint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
+/// Why a parser refuses a text.
+///
+/// A `Syntax` error says that the text is no identifier of the profile, and a `Constraint` error
+/// that the parser declines its length, and nothing about what it holds. Neither is a kind of the
+/// other.
+///
+/// **It holds nothing of the text but `value`.** `Display` and `Debug` give the rule and the
+/// index, or the constraint, and never a character, so a program can log the error. `value` is
+/// what the profile's form made of the text, where that is not the text, and the index is then
+/// into it. It is there for a caller that shows a refusal, and `Debug` says only that it is there
+/// and how long it is.
+#[derive(Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum IdentifierError {
+    /// The text is no identifier of the profile.
+    #[non_exhaustive]
+    Syntax {
+        /// Why.
+        rule: Rule,
+        /// The byte where the character refused starts, into `value` where there is one, and into
+        /// the text otherwise.
+        index: usize,
+        /// What the form made of the text, where that is not the text.
+        value: Option<String>,
+    },
+    /// The length of the text is declined.
+    #[non_exhaustive]
+    Constraint {
+        /// Which length.
+        constraint: Constraint,
+    },
+}
+
+impl fmt::Display for IdentifierError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IdentifierError::Syntax { rule, index, .. } => {
+                write!(
+                    f,
+                    "no identifier: {} ({rule}), at byte {index}",
+                    rule.words()
+                )
+            }
+            IdentifierError::Constraint { constraint } => match constraint {
+                Constraint::MinLength => f.write_str("shorter than min_length, in bytes of UTF-8"),
+                Constraint::MaxLength => f.write_str("longer than max_length, in bytes of UTF-8"),
+            },
+        }
+    }
+}
+
+impl fmt::Debug for IdentifierError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IdentifierError::Syntax { rule, index, value } => {
+                let mut shown = f.debug_struct("Syntax");
+                shown.field("rule", rule).field("index", index);
+                match value {
+                    Some(value) => {
+                        shown.field("value", &format_args!("Some({} bytes)", value.len()))
+                    }
+                    None => shown.field("value", &None::<()>),
+                };
+                shown.finish()
+            }
+            IdentifierError::Constraint { constraint } => f
+                .debug_struct("Constraint")
+                .field("constraint", constraint)
+                .finish(),
+        }
+    }
+}
+
+impl core::error::Error for IdentifierError {}
+
+/// Why options make no parser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParserBuildError {
+    /// `max_length` is below 1 or above 2,048.
+    MaxLengthOutOfRange,
+    /// `min_length` is above `max_length`, set or by default.
+    MinLengthAboveMaxLength,
+}
+
+impl fmt::Display for ParserBuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ParserBuildError::MaxLengthOutOfRange => "max_length is not from 1 to 2,048",
+            ParserBuildError::MinLengthAboveMaxLength => "min_length is above max_length",
+        })
+    }
+}
+
+impl core::error::Error for ParserBuildError {}
+
+/// A text that names no script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct ParseScriptError {}
+
+impl fmt::Display for ParseScriptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("no script has that long name")
+    }
+}
+
+impl core::error::Error for ParseScriptError {}
+
+/// A text that names no version of Unicode that the library carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct ParseVersionError {}
+
+impl fmt::Display for ParseVersionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("no such version of Unicode is carried: 15.0, 15.1, 16.0, 17.0 and 18.0 are")
+    }
+}
+
+impl core::error::Error for ParseVersionError {}

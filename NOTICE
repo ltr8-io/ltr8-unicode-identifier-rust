@@ -1,2 +1,10 @@
 ltr8-unicode-identifier
 Copyright (c) 2026, Litterat Pty Ltd.
+
+src/tables.rs is generated from data files of the Unicode Character Database and of the Unicode
+Security Mechanisms, copyright (c) 1991-2026 Unicode, Inc., which are used under the Unicode
+License v3, https://www.unicode.org/license.txt. The files are carried by the project's hub,
+https://github.com/ltr8-io/ltr8-unicode-identifier, in its ucd/ directory.
+
+The terms of that license are in LICENSE-unicode.txt, which the published package carries beside
+LICENSE.
