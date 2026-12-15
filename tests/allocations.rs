@@ -205,6 +205,25 @@ fn what_is_kept_holds_no_more_than_its_size() {
         (value.len(), value.capacity(), allocations, bytes),
         (600, 600, 1, 600)
     );
+    // Every form that changes a text keeps it at its size: capacity is length, and the bytes held
+    // are its length. Each has a text it changes, of a size no power of two would fit.
+    for (form, text) in [
+        (Normalization::Nfc, "e\u{301}".repeat(600)),
+        (Normalization::Nfd, "\u{e9}".repeat(600)),
+        (Normalization::Nfkc, "\u{ff21}".repeat(600)),
+        (Normalization::Nfkd, "\u{ff21}".repeat(600)),
+        (Normalization::NfkcCasefold, "A".repeat(600)),
+        (Normalization::NfkcCasefold, "\u{c9}\u{ad}".repeat(300)),
+        (Normalization::AsciiCasefold, "A".repeat(600)),
+    ] {
+        let (value, _, bytes) = keep(|| form.apply(&text).into_owned());
+        assert_ne!(value, text, "{form:?} changes the text");
+        assert_eq!(
+            (value.capacity(), bytes),
+            (value.len(), value.len()),
+            "{form:?}"
+        );
+    }
     // A form that changes the text is collected, then shrunk: its size, in bytes.
     let wide = "\u{ff21}".repeat(600);
     let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
@@ -271,6 +290,20 @@ fn what_is_kept_holds_no_more_than_its_size() {
         });
         (allocations, bytes)
     };
+    // A collision holds the name kept and the name added, each at its size.
+    let mut scope = unicode.confusable_scope();
+    assert!(scope.add(&"p".repeat(700)).is_none());
+    let (collision, _, bytes) = keep(|| scope.add(&format!("{}\u{440}", "p".repeat(699))));
+    let collision = collision.expect("a collision");
+    assert_eq!((collision.first.len(), collision.second.len()), (700, 701));
+    assert_eq!(
+        (
+            collision.first.capacity(),
+            collision.second.capacity(),
+            bytes
+        ),
+        (700, 701, 700 + 701)
+    );
     let (one, many) = (kept("a"), kept(&"a".repeat(1000)));
     assert_eq!(many.1 - one.1, 2 * 999);
 }

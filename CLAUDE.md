@@ -122,7 +122,8 @@ permanent. The steps are not written yet.
   with the `tinyvec` it brings. `serde_json`, at 1.0.30, is the one dev-dependency. `#![no_std]`
   with `alloc`, and no unsafe code in the library, which `src/lib.rs` forbids by a line a test
   requires (`the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe`). `Cargo.toml`
-  denies it elsewhere, and `tests/allocations.rs` alone allows it, for an allocator that counts.
+  denies it elsewhere, and `tests/allocations.rs` and `examples/measure.rs` alone allow it, each
+  for an allocator that counts.
 - **No table is written by hand, and no property comes from the host's own**: a `char` method of
   `std` answers by another version of Unicode.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
@@ -233,7 +234,9 @@ Each is easy to break silently; the test that holds it is named.
   `JoiningType` (`the_enums_that_may_grow_are_non_exhaustive` counts them, and `cargo test --doc`
   runs them). **A doctest that must not compile holds only that its code does not compile.** An
   error code in it is not checked on stable: one that fails with another code passes. So each is
-  written to fail for the one reason, and a change to one is read, not trusted.
+  written to fail for the one reason: beside each is a doctest of the same import and members, with
+  a `_` arm or a pattern, that compiles, so a misspelt name fails that one and not only the other.
+  A change to one is read, not trusted.
   Every type is plain data (`each_type_is_plain_data`).
 - **The library needs no standard library and has the one dependency**
   (`the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe`): CI builds for

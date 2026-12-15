@@ -10,6 +10,26 @@
 //! what a later version adds, and a value is made by the library and not by a literal. Each of
 //! these does not compile:
 //!
+//! ```
+//! use ltr8_unicode_identifier::Rule;
+//! fn name(rule: Rule) -> u8 {
+//!     match rule {
+//!         Rule::Empty => 0,
+//!         Rule::NotNormalized => 1,
+//!         Rule::NotStartCharacter => 2,
+//!         Rule::JoinerOutOfContext => 3,
+//!         Rule::MedialAfterMedial => 4,
+//!         Rule::NotIdentifierCharacter => 5,
+//!         Rule::MedialAtEnd => 6,
+//!         Rule::RestrictedCharacter => 7,
+//!         Rule::EmptyStartSet => 8,
+//!         Rule::MedialAlsoStartOrContinue => 9,
+//!         Rule::InvisibleAddition => 10,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
 //! ```compile_fail,E0004
 //! use ltr8_unicode_identifier::Rule;
 //! fn name(rule: Rule) -> u8 {
@@ -29,14 +49,43 @@
 //! }
 //! ```
 //!
+//! ```
+//! use ltr8_unicode_identifier::{Rule, Violation};
+//! fn f(violation: Violation) -> (Rule, Option<usize>, Option<char>) {
+//!     let Violation { rule, index, code_point, .. } = violation;
+//!     (rule, index, code_point)
+//! }
+//! ```
+//!
 //! ```compile_fail,E0639
 //! use ltr8_unicode_identifier::{Rule, Violation};
 //! let _ = Violation { rule: Rule::Empty, index: None, code_point: None };
 //! ```
 //!
+//! ```
+//! use ltr8_unicode_identifier::{IdentifierError, Rule};
+//! fn f(error: IdentifierError) -> Option<(Rule, usize, Option<String>)> {
+//!     match error {
+//!         IdentifierError::Syntax { rule, index, value, .. } => Some((rule, index, value)),
+//!         _ => None,
+//!     }
+//! }
+//! ```
+//!
 //! ```compile_fail,E0639
 //! use ltr8_unicode_identifier::{IdentifierError, Rule};
 //! let _ = IdentifierError::Syntax { rule: Rule::Empty, index: 0, value: None };
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::Constraint;
+//! fn name(constraint: Constraint) -> u8 {
+//!     match constraint {
+//!         Constraint::MinLength => 0,
+//!         Constraint::MaxLength => 1,
+//!         _ => 99,
+//!     }
+//! }
 //! ```
 //!
 //! ```compile_fail,E0004
@@ -45,6 +94,22 @@
 //!     match constraint {
 //!         Constraint::MinLength => 0,
 //!         Constraint::MaxLength => 1,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::Normalization;
+//! fn name(form: Normalization) -> u8 {
+//!     match form {
+//!         Normalization::None => 0,
+//!         Normalization::Nfc => 1,
+//!         Normalization::Nfd => 2,
+//!         Normalization::Nfkc => 3,
+//!         Normalization::Nfkd => 4,
+//!         Normalization::NfkcCasefold => 5,
+//!         Normalization::AsciiCasefold => 6,
+//!         _ => 99,
 //!     }
 //! }
 //! ```
@@ -64,6 +129,19 @@
 //! }
 //! ```
 //!
+//! ```
+//! use ltr8_unicode_identifier::Base;
+//! fn f(base: Base) -> u8 {
+//!     match base {
+//!         Base::Xid => 0,
+//!         Base::Id => 1,
+//!         Base::Ascii => 2,
+//!         Base::None => 3,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
 //! ```compile_fail,E0004
 //! use ltr8_unicode_identifier::Base;
 //! fn f(base: Base) -> u8 {
@@ -72,6 +150,21 @@
 //!         Base::Id => 1,
 //!         Base::Ascii => 2,
 //!         Base::None => 3,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::RestrictionLevel;
+//! fn f(level: RestrictionLevel) -> u8 {
+//!     match level {
+//!         RestrictionLevel::AsciiOnly => 0,
+//!         RestrictionLevel::SingleScript => 1,
+//!         RestrictionLevel::HighlyRestrictive => 2,
+//!         RestrictionLevel::ModeratelyRestrictive => 3,
+//!         RestrictionLevel::MinimallyRestrictive => 4,
+//!         RestrictionLevel::Unrestricted => 5,
+//!         _ => 99,
 //!     }
 //! }
 //! ```
@@ -90,6 +183,20 @@
 //! }
 //! ```
 //!
+//! ```
+//! use ltr8_unicode_identifier::UnicodeVersion;
+//! fn f(version: UnicodeVersion) -> u8 {
+//!     match version {
+//!         UnicodeVersion::V15_0 => 0,
+//!         UnicodeVersion::V15_1 => 1,
+//!         UnicodeVersion::V16_0 => 2,
+//!         UnicodeVersion::V17_0 => 3,
+//!         UnicodeVersion::V18_0 => 4,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
 //! ```compile_fail,E0004
 //! use ltr8_unicode_identifier::UnicodeVersion;
 //! fn f(version: UnicodeVersion) -> u8 {
@@ -99,6 +206,17 @@
 //!         UnicodeVersion::V16_0 => 2,
 //!         UnicodeVersion::V17_0 => 3,
 //!         UnicodeVersion::V18_0 => 4,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::ParserBuildError;
+//! fn f(error: ParserBuildError) -> u8 {
+//!     match error {
+//!         ParserBuildError::MaxLengthOutOfRange => 0,
+//!         ParserBuildError::MinLengthAboveMaxLength => 1,
+//!         _ => 99,
 //!     }
 //! }
 //! ```

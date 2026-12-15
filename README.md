@@ -190,9 +190,9 @@ Silicon laptop, the best of five runs.
 | `parse` | 256 octets, the default limit | 0.72 µs |
 | `parse` | 2,048 octets of accented letters, the upper bound | 9.3 µs |
 | `parse` | 2,040 octets to be composed | 21 µs |
-| `parse`, NFKC, **the dearest** | U+FDFA to the default limit (255 octets), refused at byte 6 | 15 µs |
-| `parse`, NFKC, **the dearest** | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 117 µs |
-| `parse`, NFKC_CASEFOLD | the same, 255 and 2,046 octets | 19 µs, 148 µs |
+| `parse`, NFKC | U+FDFA to the default limit (255 octets), refused at byte 6 | 15 µs |
+| `parse`, NFKC | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 117 µs |
+| `parse`, NFKC_CASEFOLD, **the dearest** | the same, 255 and 2,046 octets | 19 µs, 148 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
@@ -211,7 +211,8 @@ above what was live before, as a multiple of the text's bytes:
 |---|---|---|---|
 | `violation`, NFC | a letter and a run of one mark | 1.2 ms, 8.0x | 19 ms, 7.8x |
 | `Nfc.apply` | a letter and marks to reorder | 0.7 ms, 8.0x | 12 ms, 8.0x |
-| `NfkcCasefold.apply`, `skeleton` | the same | 2.1 ms, 12x | 37 ms, 12x |
+| `NfkcCasefold.apply` | the same | 2.1 ms, 12x | 37 ms, 12x |
+| `skeleton` | the same | 1.2 ms, 12x | 21 ms, 11.8x |
 | `Nfkc.apply` | U+FDFA, 18 characters each in NFKC, a quarter as many | 2.7 ms, 21x | 44 ms, 21x |
 | `skeleton` | expanding characters | 5.2 ms, 5.3x | 83 ms, 5.3x |
 
@@ -219,8 +220,8 @@ The 8 bytes of each pending mark are in the dependency's buffer. The string a fo
 doubling and is shrunk once it is whole, so the peak may hold the string at up to twice its size
 beside the shrunk copy. Under NFKC, U+FDFA is three bytes that become 18 characters of
 two to three bytes each, which is why its peak is the highest, 21 times the text. The text of
-1,048,576 characters is 2 MB in the first three rows, 0.8 MB in the fourth and 3.1 MB in the
-fifth.
+1,048,576 characters is 2 MB in the first four rows, 0.8 MB in the fifth and 3.1 MB in the
+sixth.
 
 More dearest texts, of 65,536 characters unless said, the call once:
 

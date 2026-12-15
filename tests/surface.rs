@@ -92,10 +92,25 @@ fn the_enums_that_may_grow_are_non_exhaustive() {
     let doctests =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
     assert_eq!(doctests.matches("```compile_fail,E").count(), 9);
+    // Beside each is a doctest that compiles, with the same import, so that it fails on
+    // exhaustiveness alone.
+    assert_eq!(
+        doctests
+            .matches("//! ```\n//! use ltr8_unicode_identifier::")
+            .count(),
+        9
+    );
+    assert_eq!(twins(&doctests, "//! "), 7);
     // And the four enums that the generator writes hold one each.
     let tables =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tables.rs")).unwrap();
     assert_eq!(tables.matches("/// ```compile_fail,E0004").count(), 4);
+    assert_eq!(
+        tables
+            .matches("/// ```\n/// use ltr8_unicode_identifier::")
+            .count(),
+        4
+    );
 }
 
 #[test]
@@ -238,4 +253,47 @@ fn the_normalization_is_of_the_version_of_the_tables() {
     let generated =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tables.rs")).unwrap();
     assert!(generated.contains("pub(crate) const UNICODE_VERSION: (u8, u8, u8) = (18, 0, 0);"));
+}
+
+/// Each `compile_fail,E0004` doctest is the same code as the one before it, which compiles, but
+/// for its fence and the wildcard arm. It can then fail on exhaustiveness alone: a misspelt name
+/// would fail the twin too. Answers how many pairs hold.
+fn twins(source: &str, prefix: &str) -> usize {
+    let mut blocks: Vec<(String, Vec<String>)> = Vec::new();
+    let mut open: Option<(String, Vec<String>)> = None;
+    for line in source.lines() {
+        let Some(line) = line.trim_start().strip_prefix(prefix.trim_end()) else {
+            continue;
+        };
+        let line = line.strip_prefix(' ').unwrap_or(line);
+        if let Some(fence) = line.strip_prefix("```") {
+            match open.take() {
+                Some(block) => blocks.push(block),
+                None => open = Some((fence.to_string(), Vec::new())),
+            }
+        } else if let Some((_, body)) = open.as_mut() {
+            body.push(line.to_string());
+        }
+    }
+    let mut pairs = 0;
+    for at in 1..blocks.len() {
+        if blocks[at].0 != "compile_fail,E0004" {
+            continue;
+        }
+        let before = &blocks[at - 1];
+        assert_eq!(before.0, "", "a doctest that compiles comes first");
+        let without: Vec<&String> = before
+            .1
+            .iter()
+            .filter(|line| !line.trim_start().starts_with("_ =>"))
+            .collect();
+        assert_eq!(
+            without,
+            blocks[at].1.iter().collect::<Vec<_>>(),
+            "the same code, but for the wildcard arm"
+        );
+        assert!(before.1.len() == blocks[at].1.len() + 1, "one wildcard arm");
+        pairs += 1;
+    }
+    pairs
 }

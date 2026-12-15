@@ -381,16 +381,27 @@ impl Generator {
         let mut seen = BTreeSet::new();
         let _ = writeln!(self.out, "/// {about}");
         // A `match` outside the crate that names every member is refused, since the enum may grow.
-        let _ = writeln!(self.out, "///\n/// ```compile_fail,E0004");
-        let _ = writeln!(self.out, "/// use ltr8_unicode_identifier::{name};");
-        let _ = writeln!(
-            self.out,
-            "/// fn f(value: {name}) -> u8 {{\n///     match value {{"
-        );
-        for value in values {
-            let _ = writeln!(self.out, "///         {name}::{} => 0,", ident(&value.long));
+        // Beside it, the same import and members with a wildcard arm compile, so that the first
+        // can fail on exhaustiveness alone.
+        let _ = writeln!(self.out, "///");
+        for (fence, wild) in [("```", true), ("```compile_fail,E0004", false)] {
+            let _ = writeln!(self.out, "/// {fence}");
+            let _ = writeln!(self.out, "/// use ltr8_unicode_identifier::{name};");
+            let _ = writeln!(
+                self.out,
+                "/// fn f(value: {name}) -> u8 {{\n///     match value {{"
+            );
+            for value in values {
+                let _ = writeln!(self.out, "///         {name}::{} => 0,", ident(&value.long));
+            }
+            if wild {
+                let _ = writeln!(self.out, "///         _ => 1,");
+            }
+            let _ = writeln!(self.out, "///     }}\n/// }}\n/// ```");
+            if wild {
+                let _ = writeln!(self.out, "///");
+            }
         }
-        let _ = writeln!(self.out, "///     }}\n/// }}\n/// ```");
         let _ = writeln!(
             self.out,
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]"
