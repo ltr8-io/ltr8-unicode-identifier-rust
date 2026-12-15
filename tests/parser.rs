@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+    Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
     ParserBuildError, Rule,
 };
 
@@ -29,25 +29,50 @@ fn constraint(error: IdentifierError) -> Constraint {
     }
 }
 
-/// `docs/parser.md`: the length is in bytes of UTF-8, 256 by default and 2,048 at the upper bound,
-/// and it is judged before the text is read at all.
+/// `docs/parser.md`: the length is in code points, 256 by default and 2,048 at the upper bound, and
+/// it is judged before the text is read.
 #[test]
-fn the_lengths_are_of_bytes_and_judged_first() {
+fn the_lengths_are_of_code_points_and_judged_first() {
     let parser = parser();
     assert_eq!((parser.min_length(), parser.max_length()), (0, 256));
-    assert!(parser.parse(&"a".repeat(256)).is_ok());
-    assert_eq!(
-        constraint(parser.parse(&"a".repeat(257)).unwrap_err()),
-        Constraint::MaxLength
-    );
-    // 128 two-byte characters are 256 bytes, and 129 are more.
-    assert!(parser.parse(&"\u{e9}".repeat(128)).is_ok());
-    assert_eq!(
-        constraint(parser.parse(&"\u{e9}".repeat(129)).unwrap_err()),
-        Constraint::MaxLength
-    );
-    // A text that is too long is refused for it, whatever else is wrong with it, and no octet is
-    // read: not for a fault of UTF-8, and not for a character beyond the limit.
+    // At the limit, one under and one over, whatever the character's octets. The text is of 1-,
+    // 2-, 3- and 4-octet characters that start an identifier alone, and then of ill-formed
+    // subparts that are refused for their place and never for their length until they pass it.
+    for character in ["a", "\u{e9}", "\u{4e00}", "\u{20000}"] {
+        for (count, expected) in [(255, None), (256, None), (257, Some(Constraint::MaxLength))] {
+            let text = character.repeat(count);
+            let result = parser.parse(&text);
+            match expected {
+                None => assert!(result.is_ok(), "{character:?} x {count}"),
+                Some(wanted) => {
+                    assert_eq!(
+                        constraint(result.unwrap_err()),
+                        wanted,
+                        "{character:?} x {count}"
+                    );
+                }
+            }
+        }
+    }
+    // Each maximal subpart of octets that are no UTF-8 is one: `E2 82` and `F0 9F 98` are one each,
+    // and so is a lone continuation octet. They are refused for their place, at the first.
+    for subpart in [&[0xE2u8, 0x82][..], &[0xF0, 0x9F, 0x98][..], &[0x80][..]] {
+        let octets = |count: usize| [&b"a"[..], &subpart.repeat(count)[..]].concat();
+        for count in [254, 255] {
+            let fault = syntax(parser.parse(&octets(count)).unwrap_err());
+            assert_eq!(
+                (fault.0, fault.1),
+                (Rule::NotIdentifierCharacter, 1),
+                "{subpart:?}"
+            );
+        }
+        assert_eq!(
+            constraint(parser.parse(&octets(256)).unwrap_err()),
+            Constraint::MaxLength,
+            "{subpart:?}"
+        );
+    }
+    // A text that is too long is refused for it, whatever else is wrong with it.
     let mut octets = vec![b'a'; 300];
     octets[10] = 0xFF;
     assert_eq!(
@@ -58,7 +83,8 @@ fn the_lengths_are_of_bytes_and_judged_first() {
         constraint(parser.parse(&"1".repeat(300)).unwrap_err()),
         Constraint::MaxLength
     );
-    // The minimum is judged before the maximum, and before an empty text is.
+    // The minimum is judged before the maximum, and before an empty text is, in code points: two
+    // characters of four octets each are two.
     let at_least = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
         .min_length(3)
         .build()
@@ -71,21 +97,50 @@ fn the_lengths_are_of_bytes_and_judged_first() {
         constraint(at_least.parse(&b"1\xFF"[..]).unwrap_err()),
         Constraint::MinLength
     );
-    assert!(at_least.parse("abc").is_ok());
-    // The length is of the text as given: a form that shortens it does not bring it under.
-    let folding = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .continue_base(Base::None)
-            .continue_add("a")
-            .build()
-            .unwrap(),
-    )
-    .max_length(3)
-    .build()
-    .unwrap();
     assert_eq!(
-        constraint(folding.parse("a\u{fb03}").unwrap_err()),
+        constraint(at_least.parse("\u{20000}\u{20000}").unwrap_err()),
+        Constraint::MinLength
+    );
+    assert_eq!(
+        constraint(at_least.parse(&b"a\xE2\x82"[..]).unwrap_err()),
+        Constraint::MinLength
+    );
+    assert!(at_least.parse("abc").is_ok());
+    assert!(at_least.parse("\u{20000}\u{20000}\u{20000}").is_ok());
+    assert!(at_least.parse("a\u{20000}\u{20000}").is_ok());
+    assert_eq!(
+        syntax(at_least.parse(&b"a\xE2\x82\xF0\x9F\x98"[..]).unwrap_err()).1,
+        1
+    );
+    // A minimum is held at, one under and one over, as a maximum is, whatever the octets.
+    for character in ["a", "\u{e9}", "\u{4e00}", "\u{20000}"] {
+        let at_least = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+            .min_length(4)
+            .build()
+            .unwrap();
+        for (count, short) in [(3, true), (4, false), (5, false)] {
+            let text = character.repeat(count);
+            let result = at_least.parse(&text);
+            if short {
+                assert_eq!(
+                    constraint(result.unwrap_err()),
+                    Constraint::MinLength,
+                    "{character:?} x {count}"
+                );
+            } else {
+                assert!(result.is_ok(), "{character:?} x {count}");
+            }
+        }
+    }
+    // The length is of the text as given: a form that shortens it does not bring it under. `a` and
+    // U+0301 are two code points, and the one that NFC makes of them is one.
+    let shortening = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+        .max_length(1)
+        .build()
+        .unwrap();
+    assert!(shortening.parse("\u{e1}").is_ok());
+    assert_eq!(
+        constraint(shortening.parse("a\u{301}").unwrap_err()),
         Constraint::MaxLength
     );
 }

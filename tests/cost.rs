@@ -256,10 +256,12 @@ fn a_scope_of_many_names_costs_time_in_line_with_its_names() {
     let ratio = second.as_secs_f64() / first.as_secs_f64().max(50e-6);
     println!("a scope: {first:?} then {second:?}, {ratio:.1} times");
     assert!(ratio < BOUND, "{ratio:.1}");
-    // The parser's own limit holds work to its length: a text of 2,048 octets at most is read.
+    // The parser's own limit holds work to its length: a text of 2,048 code points at most is read,
+    // whatever their octets.
     let parser = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
         .max_length(2048)
         .build()
         .unwrap();
     assert!(parser.parse(&"a".repeat(2049)).is_err());
+    assert!(parser.parse(&"\u{20000}".repeat(2049)).is_err());
 }

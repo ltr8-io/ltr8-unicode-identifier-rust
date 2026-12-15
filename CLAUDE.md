@@ -118,12 +118,16 @@ permanent. The steps are not written yet.
 
 ## Conventions
 
-- One runtime dependency: `unicode-normalization`, at 0.1.26 or later without its default features,
-  with the `tinyvec` it brings. `serde_json`, at 1.0.30, is the one dev-dependency. `#![no_std]`
-  with `alloc`, and no unsafe code in the library, which `src/lib.rs` forbids by a line a test
-  requires (`the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe`). `Cargo.toml`
-  denies it elsewhere, and `tests/allocations.rs` and `examples/measure.rs` alone allow it, each
-  for an allocator that counts.
+- Two runtime dependencies. `ltr8-unicode-units`, at 1.0 or later, is of the ltr8 family and counts
+  a parser's lengths in code points; it has no dependency and needs `alloc`.
+  `unicode-normalization`, at 0.1.26 or later without its default features, with the `tinyvec` it
+  brings, is the one outside the family, allowed for the forms that Rust's standard library lacks
+  (`docs/unicode-identifier-ports.md` of ltr8-io-standards). `serde_json`, at 1.0.30, is the one
+  dev-dependency. `#![no_std]` with `alloc`, and no unsafe code in the library, which
+  `src/lib.rs` forbids by a line a test requires
+  (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`).
+  `Cargo.toml` denies it elsewhere, and `tests/allocations.rs` and `examples/measure.rs` alone
+  allow it, each for an allocator that counts.
 - **No table is written by hand, and no property comes from the host's own**: a `char` method of
   `std` answers by another version of Unicode.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
@@ -158,8 +162,10 @@ Each is easy to break silently; the test that holds it is named.
   of an answer is one (`an_unknown_member_of_an_answer_fails`), a suite not fetched fails
   (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by name
   (`a_suite_of_another_version_is_refused_by_name`).
-- **The length is judged first, from the length of the text alone, in bytes**, 256 by default and
-  2,048 at the upper bound, at each size and one more (`the_lengths_are_of_bytes_and_judged_first`).
+- **The length is judged first, in code points**, 256 by default and 2,048 at the upper bound, at
+  each size and one more, for characters of one to four octets and for the maximal subparts of
+  octets that are no UTF-8, each of which is one, and so is a minimum
+  (`the_lengths_are_of_code_points_and_judged_first`).
   Options that make no parser are refused in the order of the contract
   (`the_options_that_make_no_parser`).
 - **A byte that is no UTF-8 is refused at the first that no character holds**, as
@@ -219,8 +225,12 @@ Each is easy to break silently; the test that holds it is named.
 - **A refusal says what it says, and holds no character of the text** in `Display` or `Debug`
   (`a_refusal_of_text_says_the_rule_and_the_index`,
   `a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text`,
-  `no_message_holds_a_character_of_the_text`). The text is in `value` and `Violation::code_point`
-  alone, which the README says.
+  `no_message_holds_a_character_of_the_text`,
+  `no_refusal_holds_a_character_of_the_text_written_or_escaped`, which refuses at a character
+  beyond ASCII, by length and at octets that are no UTF-8, and looks for each character written
+  and escaped). The text is in `value` and `Violation::code_point` alone, which the README says. A
+  length refusal names the option and not the limit, since the error has no field for it and none
+  is added.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too. **A text whose length is known first is made in one allocation of its size, and a text a
   form makes is shrunk to its size before it is kept**: a value, `Syntax.value`, a skeleton and a
@@ -238,8 +248,8 @@ Each is easy to break silently; the test that holds it is named.
   a `_` arm or a pattern, that compiles, so a misspelt name fails that one and not only the other.
   A change to one is read, not trusted.
   Every type is plain data (`each_type_is_plain_data`).
-- **The library needs no standard library and has the one dependency**
-  (`the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe`): CI builds for
-  `thumbv7m-none-eabi`, and `Cargo.lock` holds `unicode-normalization` and `tinyvec` of its own
-  tree and `serde_json` of the tests.
+- **The library needs no standard library, and has the two dependencies**
+  (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`): CI
+  builds for `thumbv7m-none-eabi`, and `Cargo.lock` holds `ltr8-unicode-units`,
+  `unicode-normalization` and `tinyvec` of its own tree, and `serde_json` of the tests.
 - **The tables are what the generator writes**: CI regenerates them and fails on a difference.

@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-unicode-identifier"
-HUB_PIN="e8c67ee54437f9ac5b294778a0ce5d960cb35d54"
+HUB_PIN="864acfee7000d74fb7e0da5bef4d2b6eaf4d5702"
 
 NORMALIZATION_TEST_URL="https://www.unicode.org/Public/18.0.0/ucd/NormalizationTest.txt"
 NORMALIZATION_TEST_SHA256="25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3"

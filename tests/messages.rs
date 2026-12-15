@@ -64,18 +64,70 @@ fn a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text() {
         .build()
         .unwrap();
     let error = short.parse("a").unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "shorter than min_length, in bytes of UTF-8"
-    );
+    assert_eq!(error.to_string(), "shorter than min_length, in code points");
     assert_eq!(format!("{error:?}"), "Constraint { constraint: MinLength }");
     let error = short.parse("abcd").unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "longer than max_length, in bytes of UTF-8"
-    );
+    assert_eq!(error.to_string(), "longer than max_length, in code points");
     assert_eq!(format!("{error:?}"), "Constraint { constraint: MaxLength }");
     assert_eq!(Constraint::MinLength.to_string(), "min_length");
+}
+
+/// Every path that refuses holds nothing of the text, written as it is or escaped: a text refused
+/// at a character beyond ASCII, by its length, and octets that are no UTF-8, each under a
+/// profile that makes the character something else, and one that does not.
+#[test]
+fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
+    let plain = parser();
+    let folding = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::Nfkc)
+            .build()
+            .unwrap(),
+    )
+    .build()
+    .unwrap();
+    let short = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+        .min_length(40)
+        .max_length(50)
+        .build()
+        .unwrap();
+    let marks = [
+        "\u{ff21}", "\u{FF21}", "U+FF21", "ff21", "FF21", "ＦＦ", "1f9e8", "1F9E8",
+    ];
+    let octets: [&[u8]; 4] = [b"a\xE2\x82", b"a\xF0\x9F\x98x", b"\xC3\x28", b"a\xFF"];
+    let mut refusals = Vec::new();
+    for parser in [&plain, &folding, &short] {
+        for text in [
+            "1\u{ff21}\u{1F9E8}".to_owned(),
+            "a\u{ff21}\u{1F9E8}".to_owned(),
+            "a\u{ff21}-".to_owned(),
+            format!("a{}", "\u{ff21}".repeat(60)),
+            "\u{ff21}".to_owned(),
+        ] {
+            refusals.extend(parser.parse(&text).err());
+        }
+        for text in octets {
+            refusals.extend(parser.parse(text).err());
+        }
+    }
+    assert!(refusals.len() >= 20, "{}", refusals.len());
+    for error in refusals {
+        for shown in [
+            error.to_string(),
+            format!("{error:?}"),
+            format!("{error:#?}"),
+        ] {
+            assert!(shown.is_ascii(), "{shown}");
+            for mark in marks {
+                assert!(!shown.contains(mark), "{mark} in {shown}");
+            }
+            for octet in [
+                "xE2", "x82", "xF0", "x9F", "x98", "xFF", "xC3", "0xFF", "0xE2", "E2 82",
+            ] {
+                assert!(!shown.contains(octet), "{octet} in {shown}");
+            }
+        }
+    }
 }
 
 /// Nothing a refusal prints holds a character of the text, whatever the text is made of.

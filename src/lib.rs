@@ -1,7 +1,8 @@
 //! Unicode identifiers and their security: UAX #31's identifier characters and profiles, UAX #15's
 //! normalization forms, and UTS #39's skeletons, restriction levels and joiner contexts.
 //!
-//! The crate is `#![no_std]` and needs `alloc`, where a text is made.
+//! The crate is `#![no_std]` and needs `alloc`, where a text is made, and so does its dependency
+//! ltr8-unicode-units, which counts a parser's lengths in code points.
 //!
 //! # What may grow
 //!

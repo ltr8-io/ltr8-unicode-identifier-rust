@@ -5,7 +5,8 @@ the identifier characters of [UAX #31](https://www.unicode.org/reports/tr31/), t
 forms of [UAX #15](https://www.unicode.org/reports/tr15/), and the profiles, skeletons and
 restriction levels of [UTS #39](https://www.unicode.org/reports/tr39/), and it reads an identifier
 with a parser that refuses a text with a reason and a place. It needs no standard library, uses no
-`unsafe`, and has one dependency, `unicode-normalization`, for the forms.
+`unsafe`, and has two dependencies: `ltr8-unicode-units`, of the ltr8 family, which counts a
+parser's lengths in code points, and `unicode-normalization`, for the forms.
 
 It is the Rust port of the ltr8-unicode-identifier project, one library in several languages, whose
 hub is [ltr8-io/ltr8-unicode-identifier](https://github.com/ltr8-io/ltr8-unicode-identifier). The
@@ -81,7 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|
 | `IdentifierProfile`, `IdentifierProfile::builder()`, `IdentifierProfileBuilder` | What an identifier is: `start_base`, `continue_base` (`Base::{Xid, Id, Ascii, None}`), `start_add`, `continue_add`, `medial`, `exclude`, `normalization`, and `build()`, which refuses an incoherent profile |
 | `profile.violation(text)`, `identifier_end(text, from)`, `is_start`, `is_continue`, `is_medial`, `is_identifier_character`, `adds` | What is wrong with a text as an identifier, where one that starts at a byte ends, and what a character is to the profile; the accessors of the seven parts |
-| `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, in bytes of UTF-8, and `parse(text)` |
+| `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, in code points, and `parse(text)` |
 | `IdentifierError`, `Violation`, `Rule`, `Constraint`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule` and `Constraint` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
 | `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
@@ -165,12 +166,15 @@ space other than U+0020, as an addition). Options that make no parser are refuse
 
 | | Default | Upper bound |
 |---|---|---|
-| `max_length` | 256 bytes of UTF-8 | 2,048 bytes |
+| `max_length` | 256 code points | 2,048 code points |
 | `min_length` | 0 | `max_length` |
 
-The length is judged first, from the length of the text alone, before a byte of it is read: a text
-over `max_length` is refused as `Constraint::MaxLength` whatever else is wrong with it, and one
-under `min_length` as `MinLength`. A length is of bytes: 128 two-byte characters are 256.
+The length is judged first, before the text is parsed: a text over `max_length` is refused as
+`Constraint::MaxLength` whatever else is wrong with it, and one under `min_length` as `MinLength`. A
+length is of code points: a character is one however many octets it has, so 256 characters of four
+octets are 256, and each maximal subpart of octets that are no UTF-8, such as `E2 82`, is one
+(Unicode section 3.9). It is of the text as given, before the form is applied. A refusal names the
+option, and says `in code points`.
 
 The limit bounds `parse`. The other questions take a text of any size and cost time in line with it:
 no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
@@ -191,12 +195,12 @@ Silicon laptop, the best of five runs.
 | `is_xid_continue`, `general_category`, `bidi_class` | one code point | 1.6 ns |
 | `script_extensions`, `is_identifier_allowed` | one code point | 2.2 to 2.4 ns |
 | `parse` | 16 octets of ASCII, accepted or refused at the end | 50 ns |
-| `parse` | 256 octets, the default limit | 0.72 µs |
-| `parse` | 2,048 octets of accented letters, the upper bound | 9.3 µs |
-| `parse` | 2,040 octets to be composed | 21 µs |
-| `parse`, NFKC | U+FDFA to the default limit (255 octets), refused at byte 6 | 15 µs |
-| `parse`, NFKC | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 117 µs |
-| `parse`, NFKC_CASEFOLD, **the dearest** | the same, 255 and 2,046 octets | 19 µs, 148 µs |
+| `parse` | 256 code points of ASCII, the default limit | 0.72 µs |
+| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 21 µs |
+| `parse` | 2,048 code points (3,072 octets) to be composed | 33 µs |
+| `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 45 µs |
+| `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 409 µs |
+| `parse`, NFKC_CASEFOLD, **the dearest** | the same, 256 and 2,048 code points | 68 µs, 544 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
@@ -247,8 +251,8 @@ size of the file grows by the pages of its segments, 16 KiB in a Mach-O, which i
 | one property, `is_xid_continue` | 5.0 KB |
 | `general_category` and `bidi_class` | 31.5 KB |
 | the dependency's NFC and NFKC alone | 127 KB |
-| a parser of the default profile | 307 KB |
-| every question, every version of UTS #39 | 461 KB |
+| a parser of the default profile | 308 KB |
+| every question, every version of UTS #39 | 462 KB |
 
 The linker keeps only the tables that a program reaches, since each is its own `static`. The tables
 are three-stage: a block index, a block of blocks and the blocks, each chosen by the generator for
@@ -267,9 +271,9 @@ by doubling, which the same test holds to tens of allocations for 100,000 marks.
 
 ## Requirements
 
-Rust 1.85 or later, edition 2024. The crate is `#![no_std]`, needs `alloc`, and has one dependency,
-`unicode-normalization` 0.1.26 or later, with the `tinyvec` it brings, which a test checks. It is
-not published, and has no version.
+Rust 1.85 or later, edition 2024. The crate is `#![no_std]` and needs `alloc`, as does
+`ltr8-unicode-units`, one of its two dependencies. The other is `unicode-normalization` 0.1.26 or
+later, with the `tinyvec` it brings. A test checks both. It is not published, and has no version.
 
 ## Building
 
