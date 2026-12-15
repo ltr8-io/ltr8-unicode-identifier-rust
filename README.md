@@ -97,8 +97,10 @@ The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowe
 in its form, and made where the form changed it. Profiles, parsers and every other
 type of the library are plain data, `Clone`, `Send`, `Sync`, `Eq` and `Hash`, but for the two
 builders, which are `Eq` and not `Hash`, and a scope of names, which keeps what it was given and is
-neither. The enums that a later version may add to are `#[non_exhaustive]`, which `compile_fail`
-doctests hold.
+neither. Every public enum is `#[non_exhaustive]`, and so are the variants of the errors and the
+structs `Violation`, `Collision`, `IncoherentProfile`, `ParseVersionError` and `ParseScriptError`,
+which doctests that must not compile hold: a `match` or a struct literal outside the crate does not
+compile.
 
 ## What is read
 
@@ -111,8 +113,9 @@ dependency's forms of that version beside this library's properties of 18.0.
 
 A `Unicode` takes UTS #39's tables of 15.0, 15.1, 16.0, 17.0 or 18.0: `confusables.txt`,
 `IdentifierStatus.txt` and `ScriptExtensions.txt`, and the rules of that version (the default
-ignorables are removed from a skeleton from 15.1, Hanb, Jpan and Kore are the augmented scripts of
-Han, and Hntl of Han and Latin from 18.0, and Bopomofo is a recommended script to 16.0). Forcing a
+ignorables are removed from a skeleton from 15.1; the augmented script sets of section 5.1 add
+Hanb, Jpan and Kore to Han, Jpan to Hiragana and Katakana, Kore to Hangul and Hanb to Bopomofo,
+and Hntl to Han and Latin from 18.0; and Bopomofo is a recommended script to 16.0). Forcing a
 version changes those tables and rules and nothing else.
 
 **A joiner's context** is UTS #39 section 3.1.1.1's, in the older form of A1 that keeps the second
