@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Unicode identifiers and their security for Rust: UAX #31 profiles, UAX #15 normalization forms, and UTS #39 skeletons and restriction levels"
 license = "Apache-2.0"
+authors = ["David Ryan <oobles@users.noreply.github.com>"]
 repository = "https://github.com/ltr8-io/ltr8-unicode-identifier-rust"
 readme = "README.md"
 keywords = ["unicode", "identifier", "normalization", "confusables", "uax31"]

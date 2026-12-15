@@ -12,6 +12,8 @@ use core::fmt;
 
 /// Why a text is no identifier, or why a profile is incoherent. Each is named as in the hub's
 /// documents, `NOT_START_CHARACTER` and so on, and is shown so.
+///
+/// A minor version may add a rule; a caller that matches every rule keeps a default arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Rule {
@@ -175,6 +177,8 @@ impl fmt::Debug for IncoherentProfile {
 impl core::error::Error for IncoherentProfile {}
 
 /// The option of a parser that a text breaks: a length, in bytes of UTF-8.
+///
+/// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
