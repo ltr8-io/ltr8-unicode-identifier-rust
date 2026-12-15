@@ -139,24 +139,24 @@ fn main() {
     );
     let full = "a".repeat(256);
     line(
-        "parse, 256 octets, the default limit",
+        "parse, 256 code points, the default limit",
         "256 B",
         nanos(20_000, || {
             black_box(parser.parse(black_box(full.as_str()))).ok();
         }),
     );
-    let full = "\u{e9}".repeat(1024);
+    let full = "\u{e9}".repeat(2048);
     line(
-        "parse, 2,048 octets, the upper bound, accented",
-        "2048 B",
+        "parse, 2,048 code points, the upper bound, accented",
+        "4096 B",
         nanos(2_000, || {
             black_box(large.parse(black_box(full.as_str()))).ok();
         }),
     );
-    let decomposed = "e\u{301}".repeat(680);
+    let decomposed = "e\u{301}".repeat(1024);
     line(
-        "parse, 2,040 octets, to be composed",
-        "2048 B",
+        "parse, 2,048 code points, to be composed",
+        "6144 B",
         nanos(2_000, || {
             black_box(large.parse(black_box(decomposed.as_str()))).ok();
         }),
@@ -299,8 +299,8 @@ fn main() {
         }),
     );
 
-    // The dearest parse: U+FDFA, 18 characters in NFKC, in a text that the limit lets in, refused
-    // at byte 6 and still made into its form whole.
+    // The dearest parse: U+FDFA, 18 characters in NFKC, to the limit in code points, refused at
+    // byte 6 and still made into its form whole.
     for (name, form) in [
         ("NFKC", Normalization::Nfkc),
         ("NFKC_CASEFOLD", Normalization::NfkcCasefold),
@@ -314,7 +314,7 @@ fn main() {
                 .max_length(limit)
                 .build()
                 .unwrap();
-            let text = "\u{fdfa}".repeat(limit / 3);
+            let text = "\u{fdfa}".repeat(limit);
             line(
                 &format!("parse, {name}, U+FDFA to the limit, refused at byte 6"),
                 &format!("{} B", text.len()),

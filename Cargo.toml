@@ -15,6 +15,8 @@ categories = ["text-processing", "parser-implementations", "no-std"]
 include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/LICENSE-unicode.txt", "/NOTICE", "/README.md"]
 
 [dependencies]
+# Counts a parser's lengths in code points. It needs `alloc`, as this crate does.
+ltr8-unicode-units = "1.0"
 # Normalization alone: Rust's standard library has none. Every other table is the library's own,
 # generated from the hub's ucd/, so that no crate of another Unicode version judges a character.
 unicode-normalization = { version = "0.1.26", default-features = false }

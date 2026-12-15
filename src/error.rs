@@ -249,8 +249,8 @@ impl fmt::Display for IdentifierError {
                 )
             }
             IdentifierError::Constraint { constraint } => match constraint {
-                Constraint::MinLength => f.write_str("shorter than min_length, in bytes of UTF-8"),
-                Constraint::MaxLength => f.write_str("longer than max_length, in bytes of UTF-8"),
+                Constraint::MinLength => f.write_str("shorter than min_length, in code points"),
+                Constraint::MaxLength => f.write_str("longer than max_length, in code points"),
             },
         }
     }

@@ -4,17 +4,18 @@
 
 use alloc::borrow::Cow;
 
+use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
+
 use crate::error::{Constraint, IdentifierError, ParserBuildError, Rule};
 use crate::profile::IdentifierProfile;
 
-/// The greatest `max_length` a parser can be made with, in bytes of UTF-8: eight times the
-/// default.
+/// The greatest `max_length` a parser can be made with, in code points: eight times the default.
 const UPPER_BOUND: usize = 2048;
 
 /// The `max_length` of a parser that has none set.
 const DEFAULT_MAX_LENGTH: usize = 256;
 
-/// What a parser is made with: a profile, and a least and a greatest length in bytes of UTF-8.
+/// What a parser is made with: a profile, and a least and a greatest length in code points.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdentifierParserBuilder {
     profile: IdentifierProfile,
@@ -23,18 +24,18 @@ pub struct IdentifierParserBuilder {
 }
 
 impl IdentifierParserBuilder {
-    /// The least length of a text, in bytes of UTF-8: 0 by default, which is every length.
+    /// The least length of a text, in code points: 0 by default, which is every length.
     #[must_use]
-    pub fn min_length(mut self, bytes: usize) -> Self {
-        self.min_length = bytes;
+    pub fn min_length(mut self, code_points: usize) -> Self {
+        self.min_length = code_points;
         self
     }
 
-    /// The greatest length of a text, in bytes of UTF-8: 256 by default, and 2,048 at most. There
+    /// The greatest length of a text, in code points: 256 by default, and 2,048 at most. There
     /// is no value that says there is no limit.
     #[must_use]
-    pub fn max_length(mut self, bytes: usize) -> Self {
-        self.max_length = bytes;
+    pub fn max_length(mut self, code_points: usize) -> Self {
+        self.max_length = code_points;
         self
     }
 
@@ -63,8 +64,10 @@ impl IdentifierParserBuilder {
 ///
 /// A text is judged in this order, and is refused for the first thing that refuses it:
 ///
-/// 1. Its length in bytes of UTF-8 against `min_length`, then against `max_length`, before any
-///    byte of it is read.
+/// 1. Its length in code points against `min_length`, then against `max_length`, before the text
+///    is judged. Each maximal subpart of octets that are no UTF-8 counts one (section 3.9 of the
+///    Unicode Standard). ltr8-unicode-units reads no octet of a text that its size settles, and
+///    no more of another than the count needs.
 /// 2. A byte that is part of no UTF-8 character, the first of them.
 /// 3. The text is put in the profile's form, once. Nothing is refused here.
 /// 4. The value that makes is judged as [`IdentifierProfile::violation`] judges a text, from the
@@ -99,13 +102,13 @@ impl IdentifierParser {
         &self.profile
     }
 
-    /// The least length of a text, in bytes of UTF-8.
+    /// The least length of a text, in code points.
     #[must_use]
     pub fn min_length(&self) -> usize {
         self.min_length
     }
 
-    /// The greatest length of a text, in bytes of UTF-8.
+    /// The greatest length of a text, in code points.
     #[must_use]
     pub fn max_length(&self) -> usize {
         self.max_length
@@ -127,12 +130,12 @@ impl IdentifierParser {
         text: &'a T,
     ) -> Result<Cow<'a, str>, IdentifierError> {
         let octets = text.as_ref();
-        if octets.len() < self.min_length {
+        if is_shorter_than_code_points_bytes(octets, self.min_length) {
             return Err(IdentifierError::Constraint {
                 constraint: Constraint::MinLength,
             });
         }
-        if octets.len() > self.max_length {
+        if is_longer_than_code_points_bytes(octets, self.max_length) {
             return Err(IdentifierError::Constraint {
                 constraint: Constraint::MaxLength,
             });

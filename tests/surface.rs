@@ -153,11 +153,11 @@ fn lock_packages(lock: &str) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// The manifest names `unicode-normalization` and nothing else as a dependency of the library, the
-/// lock holds it with its own `tinyvec` and the dev-dependencies' packages, and the library holds
-/// the line that forbids `unsafe`.
+/// The manifest names `ltr8-unicode-units`, of the family, and `unicode-normalization`, and nothing
+/// else as a dependency of the library, the lock holds them, the second with its own `tinyvec`, and
+/// the dev-dependencies' packages, and the library holds the line that forbids `unsafe`.
 #[test]
-fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
+fn the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe() {
     let manifest =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
     let mut table = String::new();
@@ -182,7 +182,10 @@ fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
     }
     assert_eq!(
         normal,
-        ["unicode-normalization = { version = \"0.1.26\", default-features = false }"]
+        [
+            "ltr8-unicode-units = \"1.0\"",
+            "unicode-normalization = { version = \"0.1.26\", default-features = false }"
+        ]
     );
     let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock")).unwrap();
     let packages = lock_packages(&lock);
@@ -195,7 +198,10 @@ fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
     // The crate's own list is its one dependency and the one of its tests, `serde_json`, whose
     // tree the lock holds as well. What the library reaches without the tests is the first alone.
     let own = &find("ltr8-unicode-identifier").1;
-    assert_eq!(own, &["serde_json", "unicode-normalization"]);
+    assert_eq!(
+        own,
+        &["ltr8-unicode-units", "serde_json", "unicode-normalization"]
+    );
     let reached = |root: &str| {
         let mut seen = BTreeSet::new();
         let mut stack = vec![root.to_owned()];
@@ -206,6 +212,8 @@ fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
         }
         seen
     };
+    // ltr8-unicode-units has none.
+    assert!(find("ltr8-unicode-units").1.is_empty());
     // `tinyvec` has no dependency of its own in its newest versions, and the oldest that the
     // lowest-version run takes holds `tinyvec_macros`, which is its own.
     let tree = reached("unicode-normalization");
@@ -217,6 +225,7 @@ fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
     assert!(tree.contains("tinyvec"), "{tree:?}");
     // The lock has no package that neither tree needs.
     let mut all = reached("unicode-normalization");
+    all.extend(reached("ltr8-unicode-units"));
     all.extend(reached("serde_json"));
     all.insert("ltr8-unicode-identifier".to_owned());
     assert_eq!(

@@ -11,5 +11,11 @@ asks for. It answers UAX #31's identifier characters and profiles, UAX #15's nor
 UTS #39's skeletons, confusable names and restriction levels, and reads an identifier with a parser
 that refuses a text with a reason and an index. `General_Category` and `Bidi_Class` are public.
 Every table is generated from the hub's `ucd/`, by a program in the repository. A parser takes
-`min_length` and `max_length`, 256 bytes by default and 2,048 at most. The library is `#![no_std]`
-with `alloc`, uses no `unsafe`, and has one dependency, `unicode-normalization`.
+`min_length` and `max_length`, in code points, 256 by default and 2,048 at most: a character is one
+however many octets it has, and so is each maximal subpart of octets that are no UTF-8 (Unicode
+section 3.9). The library is `#![no_std]` with `alloc`, uses no `unsafe`, and has two dependencies,
+`ltr8-unicode-units` 1.0, of the ltr8 family, which counts a length, and `unicode-normalization`.
+A refusal holds nothing of the text but a violation's `code_point` and a refusal's `value`, which
+the hub's cases state: a message gives the rule, the index and the option, and names no character
+([ltr8-io/ltr8-unicode-identifier#55](https://github.com/ltr8-io/ltr8-unicode-identifier/issues/55),
+[#58](https://github.com/ltr8-io/ltr8-unicode-identifier/issues/58)).
