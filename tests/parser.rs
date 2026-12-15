@@ -112,6 +112,26 @@ fn the_lengths_are_of_code_points_and_judged_first() {
         syntax(at_least.parse(&b"a\xE2\x82\xF0\x9F\x98"[..]).unwrap_err()).1,
         1
     );
+    // A minimum is held at, one under and one over, as a maximum is, whatever the octets.
+    for character in ["a", "\u{e9}", "\u{4e00}", "\u{20000}"] {
+        let at_least = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+            .min_length(4)
+            .build()
+            .unwrap();
+        for (count, short) in [(3, true), (4, false), (5, false)] {
+            let text = character.repeat(count);
+            let result = at_least.parse(&text);
+            if short {
+                assert_eq!(
+                    constraint(result.unwrap_err()),
+                    Constraint::MinLength,
+                    "{character:?} x {count}"
+                );
+            } else {
+                assert!(result.is_ok(), "{character:?} x {count}");
+            }
+        }
+    }
     // The length is of the text as given: a form that shortens it does not bring it under. `a` and
     // U+0301 are two code points, and the one that NFC makes of them is one.
     let shortening = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())

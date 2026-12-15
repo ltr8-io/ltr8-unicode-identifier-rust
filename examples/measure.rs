@@ -156,7 +156,7 @@ fn main() {
     let decomposed = "e\u{301}".repeat(1024);
     line(
         "parse, 2,048 code points, to be composed",
-        "6144 B",
+        "3072 B",
         nanos(2_000, || {
             black_box(large.parse(black_box(decomposed.as_str()))).ok();
         }),

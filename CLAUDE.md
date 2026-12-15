@@ -123,10 +123,11 @@ permanent. The steps are not written yet.
   `unicode-normalization`, at 0.1.26 or later without its default features, with the `tinyvec` it
   brings, is the one outside the family, allowed for the forms that Rust's standard library lacks
   (`docs/unicode-identifier-ports.md` of ltr8-io-standards). `serde_json`, at 1.0.30, is the one
-  dev-dependency. `#![no_std]` with `alloc`, and no unsafe code in the library, which `src/lib.rs` forbids by a line a test
-  requires (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`). `Cargo.toml`
-  denies it elsewhere, and `tests/allocations.rs` and `examples/measure.rs` alone allow it, each
-  for an allocator that counts.
+  dev-dependency. `#![no_std]` with `alloc`, and no unsafe code in the library, which
+  `src/lib.rs` forbids by a line a test requires
+  (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`).
+  `Cargo.toml` denies it elsewhere, and `tests/allocations.rs` and `examples/measure.rs` alone
+  allow it, each for an allocator that counts.
 - **No table is written by hand, and no property comes from the host's own**: a `char` method of
   `std` answers by another version of Unicode.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
@@ -163,9 +164,8 @@ Each is easy to break silently; the test that holds it is named.
   (`a_suite_of_another_version_is_refused_by_name`).
 - **The length is judged first, in code points**, 256 by default and 2,048 at the upper bound, at
   each size and one more, for characters of one to four octets and for the maximal subparts of
-  octets that are no UTF-8, each of which is one (`the_lengths_are_of_code_points_and_judged_first`).
-  ltr8-unicode-units counts: a text of at most the limit in octets is not read, one of more than
-  four times it is refused unread, and one between is counted as far as the limit needs.
+  octets that are no UTF-8, each of which is one, and so is a minimum
+  (`the_lengths_are_of_code_points_and_judged_first`).
   Options that make no parser are refused in the order of the contract
   (`the_options_that_make_no_parser`).
 - **A byte that is no UTF-8 is refused at the first that no character holds**, as
@@ -249,7 +249,7 @@ Each is easy to break silently; the test that holds it is named.
   A change to one is read, not trusted.
   Every type is plain data (`each_type_is_plain_data`).
 - **The library needs no standard library, and has the two dependencies**
-  (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`): CI builds for
-  `thumbv7m-none-eabi`, and `Cargo.lock` holds `ltr8-unicode-units`, `unicode-normalization` and
-  `tinyvec` of its own tree, and `serde_json` of the tests.
+  (`the_crate_depends_on_the_family_and_unicode_normalization_alone_and_holds_no_unsafe`): CI
+  builds for `thumbv7m-none-eabi`, and `Cargo.lock` holds `ltr8-unicode-units`,
+  `unicode-normalization` and `tinyvec` of its own tree, and `serde_json` of the tests.
 - **The tables are what the generator writes**: CI regenerates them and fails on a difference.

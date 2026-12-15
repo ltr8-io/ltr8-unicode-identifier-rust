@@ -173,9 +173,7 @@ The length is judged first, before the text is parsed: a text over `max_length` 
 `Constraint::MaxLength` whatever else is wrong with it, and one under `min_length` as `MinLength`.
 A length is of code points: a character is one however many octets it has, so 256 characters of
 four octets are 256, and each maximal subpart of octets that are no UTF-8, such as `E2 82`, is one
-(Unicode section 3.9). It is of the text as given, before the form is applied. A text of no more
-octets than `max_length` is not counted, one of more than four times it is refused unread, and one
-between is counted as far as the limit needs. A refusal names the option, and says `in code
+(Unicode section 3.9). It is of the text as given, before the form is applied. A refusal names the option, and says `in code
 points`.
 
 The limit bounds `parse`. The other questions take a text of any size and cost time in line with it:
@@ -199,7 +197,7 @@ Silicon laptop, the best of five runs.
 | `parse` | 16 octets of ASCII, accepted or refused at the end | 50 ns |
 | `parse` | 256 code points of ASCII, the default limit | 0.72 µs |
 | `parse` | 2,048 accented letters (4,096 octets), the upper bound | 21 µs |
-| `parse` | 2,048 code points (6,144 octets) to be composed | 33 µs |
+| `parse` | 2,048 code points (3,072 octets) to be composed | 33 µs |
 | `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 45 µs |
 | `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 409 µs |
 | `parse`, NFKC_CASEFOLD, **the dearest** | the same, 256 and 2,048 code points | 68 µs, 544 µs |
@@ -273,10 +271,9 @@ by doubling, which the same test holds to tens of allocations for 100,000 marks.
 
 ## Requirements
 
-Rust 1.85 or later, edition 2024. The crate is `#![no_std]` and needs `alloc`, as does `ltr8-unicode-units`, one of its two
-dependencies. The other is `unicode-normalization` 0.1.26 or later, with the `tinyvec` it brings.
-A test checks both. It is
-not published, and has no version.
+Rust 1.85 or later, edition 2024. The crate is `#![no_std]` and needs `alloc`, as does
+`ltr8-unicode-units`, one of its two dependencies. The other is `unicode-normalization` 0.1.26 or
+later, with the `tinyvec` it brings. A test checks both. It is not published, and has no version.
 
 ## Building
 
