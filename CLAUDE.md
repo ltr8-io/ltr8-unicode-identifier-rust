@@ -221,9 +221,10 @@ Each is easy to break silently; the test that holds it is named.
   `no_message_holds_a_character_of_the_text`). The text is in `value` and `Violation::code_point`
   alone, which the README says.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
-  too, **and a text that is kept is one allocation of its size**: a value, `Syntax.value`, a
-  skeleton and a scope's names, each counted in allocations and in bytes. A long run of marks
-  allocates by doubling, never a mark
+  too. **A text whose length is known first is made in one allocation of its size, and a text a
+  form makes is shrunk to its size before it is kept**: a value, `Syntax.value`, a skeleton and a
+  scope's names, each held in capacity and in bytes, and counted in allocations only where the size
+  is known first. A long run of marks allocates by doubling, never a mark
   (`allocations_are_counted`, which runs the three checks of `tests/allocations.rs` in turn, since
   the tests of a file run at once and one counts another's allocations).
 - **Every public enum, and the errors' variants, are `#[non_exhaustive]`**, which a

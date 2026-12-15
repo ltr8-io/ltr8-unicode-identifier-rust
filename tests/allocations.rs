@@ -178,9 +178,13 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
-/// A text that is kept is one allocation of its size: a value, `Syntax.value`, a skeleton and the
-/// names of a scope. A string collected from an iterator would keep up to twice what it needs.
-fn what_is_kept_is_one_allocation_of_its_size() {
+/// A text that is kept holds no more than its size: a value, `Syntax.value`, a skeleton and the
+/// names of a scope. Its capacity is its length and the bytes still held are its length. A string
+/// collected from an iterator would keep up to twice what it needs, so a form's text is shrunk.
+/// The allocations are counted exactly only where the size is known before the text is made: a
+/// copy, and the names of a scope. A form's text is made by the dependency, whose buffers grow
+/// by its own rule, so only its bytes are asserted there.
+fn what_is_kept_holds_no_more_than_its_size() {
     let nfkc = IdentifierProfile::builder()
         .normalization(Normalization::Nfkc)
         .build()
@@ -189,19 +193,24 @@ fn what_is_kept_is_one_allocation_of_its_size() {
         .max_length(2048)
         .build()
         .unwrap();
-    // No mark is pending, so the dependency makes no buffer of its own, and the value is the only
-    // allocation: one, of its 600 bytes.
+    // A form that changes nothing in a text is a copy, of known size: one allocation of it.
+    let plain = "a".repeat(600);
+    let (value, allocations, bytes) = keep(|| Normalization::None.apply(&plain).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    let (value, allocations, bytes) = keep(|| Normalization::Nfkc.apply(&plain).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    // A form that changes the text is collected, then shrunk: its size, in bytes.
     let wide = "\u{ff21}".repeat(600);
-    let (value, allocations, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
-    assert_eq!(
-        (value.len(), value.capacity(), allocations, bytes),
-        (600, 600, 1, 600)
-    );
-    let (value, allocations, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
-    assert_eq!(
-        (value.len(), value.capacity(), allocations, bytes),
-        (600, 600, 1, 600)
-    );
+    let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
+    assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
+    let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
+    assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
     let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
     let IdentifierError::Syntax {
         value: Some(value),
@@ -247,13 +256,14 @@ fn what_is_kept_is_one_allocation_of_its_size() {
         (skeleton.len(), skeleton.len())
     );
     let latin_and_cyrillic = "p\u{430}".repeat(500);
-    let (skeleton, allocations, bytes) = keep(|| unicode.skeleton(&latin_and_cyrillic));
+    let (skeleton, _, bytes) = keep(|| unicode.skeleton(&latin_and_cyrillic));
     assert_eq!(
-        (skeleton.len(), skeleton.capacity(), allocations, bytes),
-        (1000, 1000, 1, 1000)
+        (skeleton.len(), skeleton.capacity(), bytes),
+        (1000, 1000, 1000)
     );
-    // A scope keeps a skeleton and a name, each exact: a name of 1,000 bytes keeps 2 x 999 more
-    // than one of 1, over the same node of the tree.
+    // A scope keeps a skeleton and a name, each shrunk to its size. The count of allocations is the
+    // skeleton's, which grows with the name, so only the bytes are held: a name of 1,000 bytes
+    // keeps 2 x 999 more than one of 1, over the same node of the tree.
     let kept = |name: &str| {
         let mut scope = unicode.confusable_scope();
         let ((), allocations, bytes) = keep(|| {
@@ -262,7 +272,6 @@ fn what_is_kept_is_one_allocation_of_its_size() {
         (allocations, bytes)
     };
     let (one, many) = (kept("a"), kept(&"a".repeat(1000)));
-    assert_eq!((one.0, many.0), (3, 3));
     assert_eq!(many.1 - one.1, 2 * 999);
 }
 
@@ -283,6 +292,6 @@ fn a_long_run_of_marks_allocates_by_doubling() {
 #[test]
 fn allocations_are_counted() {
     a_read_a_refusal_and_a_judgement_allocate_nothing();
-    what_is_kept_is_one_allocation_of_its_size();
+    what_is_kept_holds_no_more_than_its_size();
     a_long_run_of_marks_allocates_by_doubling();
 }

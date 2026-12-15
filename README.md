@@ -189,16 +189,16 @@ Silicon laptop, the best of five runs.
 | `parse` | 16 octets of ASCII, accepted or refused at the end | 50 ns |
 | `parse` | 256 octets, the default limit | 0.72 µs |
 | `parse` | 2,048 octets of accented letters, the upper bound | 9.3 µs |
-| `parse` | 2,040 octets to be composed | 34 µs |
-| `parse`, NFKC, **the dearest** | U+FDFA to the default limit (255 octets), refused at byte 6 | 29 µs |
-| `parse`, NFKC, **the dearest** | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 227 µs |
-| `parse`, NFKC_CASEFOLD | the same, 255 and 2,046 octets | 36 µs, 289 µs |
+| `parse` | 2,040 octets to be composed | 21 µs |
+| `parse`, NFKC, **the dearest** | U+FDFA to the default limit (255 octets), refused at byte 6 | 15 µs |
+| `parse`, NFKC, **the dearest** | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 117 µs |
+| `parse`, NFKC_CASEFOLD | the same, 255 and 2,046 octets | 19 µs, 148 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
 A text that a form changes is made into its form whole before it is judged, so a refusal at byte 6
-costs what a read of the whole text does. The form is run twice, the first time to measure, so that
-the value kept is one allocation of its size.
+costs what a read of the whole text does. The form is run once, into a string that grows, and the
+string is shrunk to its size before it is kept.
 
 **Time and memory where no limit reaches.** Only `parse` has a length limit. `Normalization::apply`,
 `profile.violation`, `skeleton`, `scripts` and the other questions take a text of any size, and cost
@@ -210,25 +210,28 @@ above what was live before, as a multiple of the text's bytes:
 | Question | Text | 65,536 characters | 1,048,576 characters |
 |---|---|---|---|
 | `violation`, NFC | a letter and a run of one mark | 1.2 ms, 8.0x | 19 ms, 7.8x |
-| `Nfc.apply` | a letter and marks to reorder | 1.3 ms, 9.0x | 23 ms, 8.8x |
-| `NfkcCasefold.apply`, `skeleton` | the same | 3.1 ms, 13x | 56 ms, 12.8x |
-| `Nfkc.apply` | U+FDFA, 18 characters each in NFKC, a quarter as many | 5.4 ms, 11x | 87 ms, 11x |
-| `skeleton` | expanding characters | 10 ms, 3.8x | 162 ms, 3.8x |
+| `Nfc.apply` | a letter and marks to reorder | 0.7 ms, 8.0x | 12 ms, 8.0x |
+| `NfkcCasefold.apply`, `skeleton` | the same | 2.1 ms, 12x | 37 ms, 12x |
+| `Nfkc.apply` | U+FDFA, 18 characters each in NFKC, a quarter as many | 2.7 ms, 21x | 44 ms, 21x |
+| `skeleton` | expanding characters | 5.2 ms, 5.3x | 83 ms, 5.3x |
 
-The 8 bytes of each pending mark are in the dependency's buffer, and the value is kept at its size,
-so the peak of a form is the buffer and the value. The text of 1,048,576 characters is 2 MB in the
-first three rows, 0.8 MB in the fourth and 3.1 MB in the fifth.
+The 8 bytes of each pending mark are in the dependency's buffer. The string a form fills grows by
+doubling and is shrunk once it is whole, so the peak may hold the string at up to twice its size
+beside the shrunk copy. Under NFKC, U+FDFA is three bytes that become 18 characters of
+two to three bytes each, which is why its peak is the highest, 21 times the text. The text of
+1,048,576 characters is 2 MB in the first three rows, 0.8 MB in the fourth and 3.1 MB in the
+fifth.
 
 More dearest texts, of 65,536 characters unless said, the call once:
 
 | Question | Text | Time |
 |---|---|---|
-| `violation` | a joiner after a run of 65,536 marks (A2, B) | 1.4 ms |
+| `violation` | a joiner after a run of 65,536 marks (A2, B) | 1.3 ms |
 | `violation` | joiners between joining letters (A1) | 0.95 ms |
-| `NfkcCasefold.apply` | 16,384 U+FDFA | 7.1 ms |
+| `NfkcCasefold.apply` | 16,384 U+FDFA | 3.5 ms |
 | `restriction_level` | 4,000 different Han | 0.37 ms |
 | `admits`, at every level, and `scripts` | the same | 2.2 ms |
-| `first_collision` | 4,096 names, none colliding | 2.3 ms |
+| `first_collision` | 4,096 names, none colliding | 1.6 ms |
 
 **What the tables add to a program**, release, stripped. The sizes are the sums of the sections of
 the executable, by `size -m` on macOS (`size -A` on Linux), over a program that asks nothing: the
@@ -239,8 +242,8 @@ size of the file grows by the pages of its segments, 16 KiB in a Mach-O, which i
 | one property, `is_xid_continue` | 5.0 KB |
 | `general_category` and `bidi_class` | 31.5 KB |
 | the dependency's NFC and NFKC alone | 127 KB |
-| a parser of the default profile | 315 KB |
-| every question, every version of UTS #39 | 470 KB |
+| a parser of the default profile | 307 KB |
+| every question, every version of UTS #39 | 461 KB |
 
 The linker keeps only the tables that a program reaches, since each is its own `static`. The tables
 are three-stage: a block index, a block of blocks and the blocks, each chosen by the generator for
@@ -249,9 +252,11 @@ keys by low byte, a bucket by high byte, and the five versions' answers in one e
 the statics are about 270 KB.
 
 **Allocations.** A read, a refusal and a judgement of a text that is in its form allocate nothing,
-which `tests/allocations.rs` counts, on refused texts too. A text that is kept is one allocation of
-its size: a value, a refusal's `value`, a skeleton, and the name and skeleton in a
-`ConfusableScope`.
+which `tests/allocations.rs` counts, on refused texts too. A text that is kept holds no
+more than its size: a value, a refusal's `value`, a skeleton, and the name and skeleton in a
+`ConfusableScope`. A text of known size, a copy or a name, is one allocation of it. A text a form
+or a skeleton makes is collected and then shrunk, so it takes the allocations of its growth and
+keeps none of the spare.
 A run of more than four marks that the quick check cannot settle makes the dependency's buffer grow
 by doubling, which the same test holds to tens of allocations for 100,000 marks.
 

@@ -269,7 +269,7 @@ impl Unicode {
     /// folded, and nothing is reordered for display.
     #[must_use]
     pub fn skeleton(&self, text: &str) -> String {
-        crate::normalization::exact(|| self.skeleton_chars(text))
+        crate::normalization::kept(self.skeleton_chars(text))
     }
 
     fn skeleton_chars<'a>(&self, text: &'a str) -> impl Iterator<Item = char> + 'a {

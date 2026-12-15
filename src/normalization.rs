@@ -85,22 +85,21 @@ impl Normalization {
         match self {
             Normalization::None => String::from(text),
             Normalization::AsciiCasefold => text.to_ascii_lowercase(),
-            Normalization::Nfc => exact(|| text.chars().nfc()),
-            Normalization::Nfd => exact(|| text.chars().nfd()),
-            Normalization::Nfkc => exact(|| text.chars().nfkc()),
-            Normalization::Nfkd => exact(|| text.chars().nfkd()),
-            Normalization::NfkcCasefold => exact(|| folded(text)),
+            Normalization::Nfc => kept(text.chars().nfc()),
+            Normalization::Nfd => kept(text.chars().nfd()),
+            Normalization::Nfkc => kept(text.chars().nfkc()),
+            Normalization::Nfkd => kept(text.chars().nfkd()),
+            Normalization::NfkcCasefold => kept(folded(text)),
         }
     }
 }
 
-/// The characters in one allocation of exactly their size. A string collected from an iterator
-/// grows by doubling and keeps up to twice what it needs, and a value is kept: in a refusal, in a
-/// scope, by a caller. The iterator is run twice, the first time to measure.
-pub(crate) fn exact<I: Iterator<Item = char>>(chars: impl Fn() -> I) -> String {
-    let size = chars().map(char::len_utf8).sum();
-    let mut text = String::with_capacity(size);
-    text.extend(chars());
+/// The characters, in a string that holds no more than their size. A string collected from an
+/// iterator grows by doubling and may keep up to twice what it needs, and a value is kept: in a
+/// refusal, in a scope, by a caller. The iterator is run once and the string is shrunk.
+pub(crate) fn kept(chars: impl Iterator<Item = char>) -> String {
+    let mut text: String = chars.collect();
+    text.shrink_to_fit();
     text
 }
 
