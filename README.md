@@ -100,7 +100,8 @@ builders, which are `Eq` and not `Hash`, and a scope of names, which keeps what 
 neither. Every public enum is `#[non_exhaustive]`, and so are the variants of the errors and the
 structs `Violation`, `Collision`, `IncoherentProfile`, `ParseVersionError` and `ParseScriptError`,
 which doctests that must not compile hold: a `match` or a struct literal outside the crate does not
-compile.
+compile. A minor version may add a rule or a constraint; a caller that matches every one keeps a
+default arm.
 
 ## What is read
 
@@ -291,14 +292,15 @@ unicode.org, held to its digest.
 ## Issues and contributions
 
 Every port of the project answers the same questions, and the same version number means the same
-answers in each, but for the
-[differences the hub lists](https://github.com/ltr8-io/ltr8-unicode-identifier/blob/main/docs/differences.md).
+answers in each, but for the [differences the hub
+lists](https://github.com/ltr8-io/ltr8-unicode-identifier/blob/main/docs/differences.md).
 
 A problem with this library, or with the project, is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-unicode-identifier/issues), whichever port it concerns.
 Pull requests are not accepted here: the ports must answer alike, so a change is made by the project
 across every port at once, from an issue at the hub, which a pull request to one port cannot do. The
-hub's [CONTRIBUTING.md](https://github.com/ltr8-io/ltr8-unicode-identifier/blob/main/CONTRIBUTING.md)
+hub's
+[CONTRIBUTING.md](https://github.com/ltr8-io/ltr8-unicode-identifier/blob/main/CONTRIBUTING.md)
 gives the policy in full.
 
 ## Origin
