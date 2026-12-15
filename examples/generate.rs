@@ -156,6 +156,7 @@ impl Generator {
         let _ = writeln!(
             self.out,
             "/// The version of Unicode that every table but UTS #39's own is read from.\n\
+             #[allow(dead_code)]\n\
              pub(crate) const UNICODE_VERSION: (u8, u8, u8) = ({});\n",
             newest.replace('.', ", ")
         );
@@ -379,6 +380,17 @@ impl Generator {
     fn emit_enum(&mut self, name: &str, about: &str, values: &[Value]) {
         let mut seen = BTreeSet::new();
         let _ = writeln!(self.out, "/// {about}");
+        // A `match` outside the crate that names every member is refused, since the enum may grow.
+        let _ = writeln!(self.out, "///\n/// ```compile_fail,E0004");
+        let _ = writeln!(self.out, "/// use ltr8_unicode_identifier::{name};");
+        let _ = writeln!(
+            self.out,
+            "/// fn f(value: {name}) -> u8 {{\n///     match value {{"
+        );
+        for value in values {
+            let _ = writeln!(self.out, "///         {name}::{} => 0,", ident(&value.long));
+        }
+        let _ = writeln!(self.out, "///     }}\n/// }}\n/// ```");
         let _ = writeln!(
             self.out,
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]"

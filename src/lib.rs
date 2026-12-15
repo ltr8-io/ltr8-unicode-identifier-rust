@@ -63,6 +63,55 @@
 //!     }
 //! }
 //! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Base;
+//! fn f(base: Base) -> u8 {
+//!     match base {
+//!         Base::Xid => 0,
+//!         Base::Id => 1,
+//!         Base::Ascii => 2,
+//!         Base::None => 3,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::RestrictionLevel;
+//! fn f(level: RestrictionLevel) -> u8 {
+//!     match level {
+//!         RestrictionLevel::AsciiOnly => 0,
+//!         RestrictionLevel::SingleScript => 1,
+//!         RestrictionLevel::HighlyRestrictive => 2,
+//!         RestrictionLevel::ModeratelyRestrictive => 3,
+//!         RestrictionLevel::MinimallyRestrictive => 4,
+//!         RestrictionLevel::Unrestricted => 5,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::UnicodeVersion;
+//! fn f(version: UnicodeVersion) -> u8 {
+//!     match version {
+//!         UnicodeVersion::V15_0 => 0,
+//!         UnicodeVersion::V15_1 => 1,
+//!         UnicodeVersion::V16_0 => 2,
+//!         UnicodeVersion::V17_0 => 3,
+//!         UnicodeVersion::V18_0 => 4,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::ParserBuildError;
+//! fn f(error: ParserBuildError) -> u8 {
+//!     match error {
+//!         ParserBuildError::MaxLengthOutOfRange => 0,
+//!         ParserBuildError::MinLengthAboveMaxLength => 1,
+//!     }
+//! }
+//! ```
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -98,9 +147,8 @@ pub use normalization::Normalization;
 pub use parser::{IdentifierParser, IdentifierParserBuilder};
 pub use profile::{Base, IdentifierProfile, IdentifierProfileBuilder};
 pub use properties::{
-    UNICODE_VERSION, ZWJ, ZWNJ, bidi_class, general_category, is_default_ignorable, is_id_continue,
-    is_id_start, is_pattern_whitespace, is_virama, is_whitespace, is_xid_continue, is_xid_start,
-    joining_type,
+    ZWJ, ZWNJ, bidi_class, general_category, is_default_ignorable, is_id_continue, is_id_start,
+    is_pattern_whitespace, is_virama, is_whitespace, is_xid_continue, is_xid_start, joining_type,
 };
 pub use scope::{Collision, ConfusableScope};
 pub use tables::{BidiClass, GeneralCategory, JoiningType, Script};

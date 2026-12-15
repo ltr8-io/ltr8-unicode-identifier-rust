@@ -36,7 +36,8 @@ Five rules are the project's:
   strictly itself, and judges every octet.
 - **A read refuses with a typed error** that carries a stable reason and an index, or the option
   broken. They are the contract between ports; the message is this port's own. No read panics, but
-  `joiner_permitted` on an index that is no character of its text, which is the caller's error.
+  `joiner_permitted` and `identifier_end` on an index that is no character start of the text, or
+  `identifier_end` past its end, which is the caller's error.
 - **A change starts from an issue at the hub**, which a commit and a pull request name as
   `Refs ltr8-io/ltr8-unicode-identifier#N` and never close. No issue is opened here, and no pull
   request is taken from outside the project (`CONTRIBUTING.md`).
@@ -81,8 +82,9 @@ wrong answer of each member a case states (`scripts/plant-answers.py`), and a fa
 files. The reader's own tests are in `tests/hub/main.rs`.
 
 **Time and size are measured, and no test holds a clock but `tests/cost.rs`, which holds a ratio.**
-`cargo run --release --example measure`, and `scripts/measure-size.sh`. The README's figures are
-from them. Run both again before the figures are changed.
+`cargo run --release --example measure`, and `scripts/measure-size.sh`, which sums the sections of
+the executable, since the file of a Mach-O grows by pages of 16 KiB. The README's figures are from
+them. Run both again before the figures are changed.
 
 `Cargo.lock` is committed, so that a dependency's new version breaks no build here.
 
@@ -206,18 +208,31 @@ Each is easy to break silently; the test that holds it is named.
   `a_joiner_costs_time_in_line_with_the_text_around_it`,
   `a_security_question_costs_time_in_line_with_its_text`,
   `a_scope_of_many_names_costs_time_in_line_with_its_names`).
+- **A profile adds what any of its three sets holds, and its sets mean no order or repeat**
+  (`a_profile_adds_what_it_holds_in_any_of_its_three_sets`,
+  `a_profile_is_made_of_sets_whose_order_and_repetition_mean_nothing`). A scope reports a look-alike
+  and never the name itself (`a_scope_reports_a_look_alike_and_never_the_name_itself`). A text is
+  read to its end, past the 64th character (`a_text_is_read_to_its_end`). A version is read from its
+  text alone (`a_version_is_read_from_its_text_alone`), and a name is padded as a `String` is
+  (`a_name_is_padded_as_a_string_is`).
 - **A refusal says what it says, and holds no character of the text** in `Display` or `Debug`
   (`a_refusal_of_text_says_the_rule_and_the_index`,
   `a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text`,
   `no_message_holds_a_character_of_the_text`). The text is in `value` and `Violation::code_point`
   alone, which the README says.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
-  too, and a long run of marks allocates by doubling, never a mark
+  too, **and a text that is kept is one allocation of its size**: a value, `Syntax.value`, a
+  skeleton and a scope's names, each counted in allocations and in bytes. A long run of marks
+  allocates by doubling, never a mark
   (`allocations_are_counted`, which runs the three checks of `tests/allocations.rs` in turn, since
   the tests of a file run at once and one counts another's allocations).
-- **The enums that may grow, and the errors' variants, are `#[non_exhaustive]`**, which a
-  `compile_fail,E0004` or `compile_fail,E0639` doctest of `src/lib.rs` on each holds
-  (`the_enums_that_may_grow_are_non_exhaustive` counts them, and `cargo test --doc` runs them).
+- **Every public enum, and the errors' variants, are `#[non_exhaustive]`**, which a
+  `compile_fail,E0004` or `compile_fail,E0639` doctest on each holds: those of `src/lib.rs`, and the
+  four that `examples/generate.rs` writes on `Script`, `GeneralCategory`, `BidiClass` and
+  `JoiningType` (`the_enums_that_may_grow_are_non_exhaustive` counts them, and `cargo test --doc`
+  runs them). **A doctest that must not compile holds only that its code does not compile.** An
+  error code in it is not checked on stable: one that fails with another code passes. So each is
+  written to fail for the one reason, and a change to one is read, not trusted.
   Every type is plain data (`each_type_is_plain_data`).
 - **The library needs no standard library and has the one dependency**
   (`the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe`): CI builds for

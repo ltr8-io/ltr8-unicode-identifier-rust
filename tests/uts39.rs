@@ -468,3 +468,74 @@ fn the_first_collision_of_a_list_is_the_first_name_whose_skeleton_was_seen() {
         }
     }
 }
+
+/// A scope reports a look-alike of a name it holds, never the name itself, and nothing for a name
+/// that looks like none.
+#[test]
+fn a_scope_reports_a_look_alike_and_never_the_name_itself() {
+    let unicode = Unicode::latest();
+    let mut scope = unicode.confusable_scope();
+    assert!(scope.is_empty());
+    assert_eq!(scope.add("paypal"), None);
+    assert_eq!(scope.len(), 1);
+    assert_eq!(scope.look_alike("paypal"), None, "the name itself");
+    assert_eq!(scope.look_alike("p\u{430}ypal"), Some("paypal"));
+    assert_eq!(scope.look_alike("other"), None);
+    assert_eq!(scope.add("paypal"), None, "a repeat of a name kept");
+    assert_eq!(scope.len(), 1);
+    let collision = scope.add("p\u{430}ypal").expect("a collision");
+    assert_eq!(
+        (collision.first.as_str(), collision.second.as_str()),
+        ("paypal", "p\u{430}ypal")
+    );
+    assert_eq!(scope.len(), 1, "the name that collides is not kept");
+}
+
+/// Every character of a text is read, past the 64th as before it.
+#[test]
+fn a_text_is_read_to_its_end() {
+    let unicode = Unicode::latest();
+    let profile = IdentifierProfile::builder().build().unwrap();
+    for length in [1, 63, 64, 65, 100, 129, 1000] {
+        let latin = "a".repeat(length);
+        let greek = format!("{latin}\u{3b1}");
+        assert_eq!(
+            unicode.scripts(&greek),
+            [Script::Greek, Script::Latin],
+            "{length}"
+        );
+        assert_eq!(unicode.scripts(&latin), [Script::Latin]);
+        let cyrillic = format!("{latin}\u{43e}");
+        assert_eq!(
+            unicode.restriction_level(&cyrillic),
+            RestrictionLevel::MinimallyRestrictive,
+            "{length}"
+        );
+        let han = format!("{latin}\u{4e00}");
+        assert_eq!(
+            // Latin and Han share Hntl from 18.0, so the tighter version of the two is asked.
+            Unicode::of(UnicodeVersion::V17_0).restriction_level(&han),
+            RestrictionLevel::HighlyRestrictive,
+            "{length}"
+        );
+        assert!(!unicode.admits(RestrictionLevel::SingleScript, &cyrillic));
+        assert_eq!(
+            unicode.restriction_level(&han),
+            RestrictionLevel::SingleScript
+        );
+        let restricted = format!("{latin}\u{2028}");
+        assert_eq!(
+            unicode
+                .restricted_character(&restricted, &profile)
+                .map(|v| (v.index, v.code_point)),
+            Some((Some(length), Some('\u{2028}'))),
+            "{length}"
+        );
+        assert_eq!(
+            unicode.restriction_level_in(&restricted, &profile),
+            RestrictionLevel::Unrestricted
+        );
+        assert_eq!(unicode.skeleton(&cyrillic), format!("{latin}o"), "{length}");
+        assert!(unicode.confusable(&cyrillic, &format!("{latin}o")));
+    }
+}

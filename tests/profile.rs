@@ -532,3 +532,64 @@ fn an_incoherent_profile_is_refused_with_everything_wrong_with_it_in_order() {
     assert_eq!(empty.violations()[0].rule.name(), "EMPTY_START_SET");
     assert_eq!(empty.violations()[0].code_point, None);
 }
+
+/// A profile adds a character where its Start additions, its Continue additions or its medial
+/// characters hold it, excluded or not, and a base alone adds nothing.
+#[test]
+fn a_profile_adds_what_it_holds_in_any_of_its_three_sets() {
+    let profile = IdentifierProfile::builder()
+        .start_add("$")
+        .continue_add("#")
+        .medial("-")
+        .exclude("$")
+        .build()
+        .unwrap();
+    for (c, adds) in [
+        ('$', true),
+        ('#', true),
+        ('-', true),
+        ('a', false),
+        ('_', false),
+        ('0', false),
+    ] {
+        assert_eq!(profile.adds(c), adds, "{c:?}");
+    }
+    assert!(!profile.is_start('$'), "excluded, and still added");
+    assert!(!IdentifierProfile::builder().build().unwrap().adds('a'));
+}
+
+/// A set is a text whose order and repetitions mean nothing: two profiles made of the same
+/// characters are equal and hash alike, and each set is answered in the order of its code points.
+#[test]
+fn a_profile_is_made_of_sets_whose_order_and_repetition_mean_nothing() {
+    use std::hash::{BuildHasher, RandomState};
+    let one = IdentifierProfile::builder()
+        .start_add("ab")
+        .continue_add("#$")
+        .medial("-+")
+        .exclude("zy")
+        .build()
+        .unwrap();
+    let two = IdentifierProfile::builder()
+        .start_add("bbaa")
+        .continue_add("$#$#")
+        .medial("+-+")
+        .exclude("yzzy")
+        .build()
+        .unwrap();
+    assert_eq!(one, two);
+    let state = RandomState::new();
+    assert_eq!(state.hash_one(&one), state.hash_one(&two));
+    assert_eq!(two.start_add(), ['a', 'b']);
+    assert_eq!(two.continue_add(), ['#', '$']);
+    assert_eq!(two.medial(), ['+', '-']);
+    assert_eq!(two.exclude(), ['y', 'z']);
+    let other = IdentifierProfile::builder()
+        .start_add("ab")
+        .continue_add("#$")
+        .medial("-+")
+        .exclude("zx")
+        .build()
+        .unwrap();
+    assert_ne!(one, other);
+}

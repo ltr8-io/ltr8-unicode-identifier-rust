@@ -91,7 +91,11 @@ fn the_enums_that_may_grow_are_non_exhaustive() {
     // The doctests of `src/lib.rs` hold a `compile_fail` for each, which `cargo test --doc` runs.
     let doctests =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
-    assert_eq!(doctests.matches("```compile_fail,E").count(), 5);
+    assert_eq!(doctests.matches("```compile_fail,E").count(), 9);
+    // And the four enums that the generator writes hold one each.
+    let tables =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tables.rs")).unwrap();
+    assert_eq!(tables.matches("/// ```compile_fail,E0004").count(), 4);
 }
 
 #[test]
@@ -103,7 +107,6 @@ fn the_version_asked_of_the_library_is_the_one_of_the_tables() {
         "15.1".parse::<UnicodeVersion>().unwrap(),
         UnicodeVersion::V15_1
     );
-    assert_eq!(ltr8_unicode_identifier::UNICODE_VERSION, (18, 0, 0));
 }
 
 /// The names of the normal dependencies of a lock, which `cargo` writes in a form that is read here
@@ -226,9 +229,11 @@ fn the_crate_depends_on_unicode_normalization_alone_and_holds_no_unsafe() {
 /// The version of Unicode of the library's tables is that of the library it normalizes with.
 #[test]
 fn the_normalization_is_of_the_version_of_the_tables() {
+    assert_eq!(Unicode::latest().version().to_string(), "18.0");
     assert_eq!(
         unicode_normalization::UNICODE_VERSION,
-        ltr8_unicode_identifier::UNICODE_VERSION
+        (18, 0, 0),
+        "the dependency of the lock is of the version of the tables"
     );
     let generated =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tables.rs")).unwrap();

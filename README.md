@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, in bytes of UTF-8, and `parse(text)` |
 | `IdentifierError`, `Violation`, `Rule`, `Constraint`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule` and `Constraint` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
-| `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ`, `UNICODE_VERSION` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
+| `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
 | `joiner_permitted(text, index)` | Whether the U+200C or U+200D at a byte index stands in a context that UTS #39 section 3.1.1.1 permits |
 | `Unicode::latest()`, `Unicode::of(version)`, `UnicodeVersion` | The tables of UTS #39 of one version of Unicode: 15.0, 15.1, 16.0, 17.0 or 18.0 |
 | `unicode.is_identifier_allowed`, `script_extensions`, `scripts`, `skeleton`, `confusable`, `confusable_scope`, `first_collision`, `restricted_character`, `restriction_level`, `restriction_level_in`, `admits`, `admits_also`, `admits_in` | The security mechanisms; `RestrictionLevel`, `ConfusableScope` and `Collision` are what they take and answer |
@@ -94,18 +94,20 @@ or octets that may be no UTF-8. The other questions take a `&str`. An index coun
 before a character. A read that answers nothing where it refuses is `parse(text).ok()`.
 
 The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowed where the text is
-in its form, and made where the form changed it. Profiles, parsers and every other type of the
-library are plain data, `Clone`, `Eq`, `Hash`, `Send` and `Sync`, but for a scope of names, which
-keeps what it was given. The enums that a later version may add to are `#[non_exhaustive]`, which
-`compile_fail` doctests hold.
+in its form, and made where the form changed it. Profiles, parsers and every other
+type of the library are plain data, `Clone`, `Send`, `Sync`, `Eq` and `Hash`, but for the two
+builders, which are `Eq` and not `Hash`, and a scope of names, which keeps what it was given and is
+neither. The enums that a later version may add to are `#[non_exhaustive]`, which `compile_fail`
+doctests hold.
 
 ## What is read
 
 **A text is judged by its characters.** The tables are the library's own, generated from the Unicode
 Character Database files that the hub carries, by `examples/generate.rs`, and checked in as
 `src/tables.rs`. The properties are those of Unicode 18.0, which is the version of the library: it
-has no other host. `unicode-normalization` 0.1.26 or later is of the same version, which a test
-holds, so no form and no property of a character are of two versions.
+has no other host. `unicode-normalization` 0.1.26 is of the same version, which a test holds of
+`Cargo.lock`. A later 0.1.x may be of a later Unicode, and a program that takes one has the
+dependency's forms of that version beside this library's properties of 18.0.
 
 A `Unicode` takes UTS #39's tables of 15.0, 15.1, 16.0, 17.0 or 18.0: `confusables.txt`,
 `IdentifierStatus.txt` and `ScriptExtensions.txt`, and the rules of that version (the default
@@ -184,38 +186,61 @@ Silicon laptop, the best of five runs.
 |---|---|---|
 | `is_xid_continue`, `general_category`, `bidi_class` | one code point | 1.6 ns |
 | `script_extensions`, `is_identifier_allowed` | one code point | 2.2 to 2.4 ns |
-| `parse` | 16 octets of ASCII, accepted or refused at the end | 54 ns |
-| `parse` | 256 octets, the default limit | 0.77 µs |
+| `parse` | 16 octets of ASCII, accepted or refused at the end | 50 ns |
+| `parse` | 256 octets, the default limit | 0.72 µs |
 | `parse` | 2,048 octets of accented letters, the upper bound | 9.3 µs |
-| `parse` | 2,040 octets to be composed | 21 µs |
+| `parse` | 2,040 octets to be composed | 34 µs |
+| `parse`, NFKC, **the dearest** | U+FDFA to the default limit (255 octets), refused at byte 6 | 29 µs |
+| `parse`, NFKC, **the dearest** | U+FDFA to the upper bound (2,046 octets), refused at byte 6 | 227 µs |
+| `parse`, NFKC_CASEFOLD | the same, 255 and 2,046 octets | 36 µs, 289 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
-The dearest texts, of 65,536 characters unless said, and the call once:
+A text that a form changes is made into its form whole before it is judged, so a refusal at byte 6
+costs what a read of the whole text does. The form is run twice, the first time to measure, so that
+the value kept is one allocation of its size.
+
+**Time and memory where no limit reaches.** Only `parse` has a length limit. `Normalization::apply`,
+`profile.violation`, `skeleton`, `scripts` and the other questions take a text of any size, and cost
+time and memory in line with it: time that grows with the length (the marks of a run are sorted, in
+n log n), and memory that is a multiple of the text's bytes, which the table gives. A program that
+takes a text from a source it does not trust bounds it before it asks. The peak is of one call,
+above what was live before, as a multiple of the text's bytes:
+
+| Question | Text | 65,536 characters | 1,048,576 characters |
+|---|---|---|---|
+| `violation`, NFC | a letter and a run of one mark | 1.2 ms, 8.0x | 19 ms, 7.8x |
+| `Nfc.apply` | a letter and marks to reorder | 1.3 ms, 9.0x | 23 ms, 8.8x |
+| `NfkcCasefold.apply`, `skeleton` | the same | 3.1 ms, 13x | 56 ms, 12.8x |
+| `Nfkc.apply` | U+FDFA, 18 characters each in NFKC, a quarter as many | 5.4 ms, 11x | 87 ms, 11x |
+| `skeleton` | expanding characters | 10 ms, 3.8x | 162 ms, 3.8x |
+
+The 8 bytes of each pending mark are in the dependency's buffer, and the value is kept at its size,
+so the peak of a form is the buffer and the value. The text of 1,048,576 characters is 2 MB in the
+first three rows, 0.8 MB in the fourth and 3.1 MB in the fifth.
+
+More dearest texts, of 65,536 characters unless said, the call once:
 
 | Question | Text | Time |
 |---|---|---|
-| `violation`, in NFC | a letter and a run of one mark | 1.2 ms |
-| `Nfc.apply` | a letter and marks to be reordered | 0.65 ms |
-| `NfkcCasefold.apply` | the same | 2.0 ms |
-| `Nfkc.apply` | 16,384 U+FDFA, which grow to 18 characters each | 2.7 ms |
-| `NfkcCasefold.apply` | the same | 3.3 ms |
-| `violation` | a joiner after a run of 65,536 marks (A2, B) | 1.3 ms |
+| `violation` | a joiner after a run of 65,536 marks (A2, B) | 1.4 ms |
 | `violation` | joiners between joining letters (A1) | 0.95 ms |
-| `skeleton` | expanding characters | 5.1 ms |
-| `restriction_level` | 4,000 different Han | 0.36 ms |
+| `NfkcCasefold.apply` | 16,384 U+FDFA | 7.1 ms |
+| `restriction_level` | 4,000 different Han | 0.37 ms |
 | `admits`, at every level, and `scripts` | the same | 2.2 ms |
-| `first_collision` | 4,096 names, none colliding | 1.5 ms |
+| `first_collision` | 4,096 names, none colliding | 2.3 ms |
 
-**What the tables add to a program**, stripped, release, over a program that asks nothing:
+**What the tables add to a program**, release, stripped. The sizes are the sums of the sections of
+the executable, by `size -m` on macOS (`size -A` on Linux), over a program that asks nothing: the
+size of the file grows by the pages of its segments, 16 KiB in a Mach-O, which is not the tables'.
 
 | Program | Adds |
 |---|---|
-| one property, `is_xid_continue` | 304 bytes |
-| `general_category` and `bidi_class` | 16.8 KB |
-| the dependency's NFC and NFKC alone | 116 KB |
-| a parser of the default profile | 303 KB |
-| every question, every version of UTS #39 | 456 KB |
+| one property, `is_xid_continue` | 5.0 KB |
+| `general_category` and `bidi_class` | 31.5 KB |
+| the dependency's NFC and NFKC alone | 127 KB |
+| a parser of the default profile | 315 KB |
+| every question, every version of UTS #39 | 470 KB |
 
 The linker keeps only the tables that a program reaches, since each is its own `static`. The tables
 are three-stage: a block index, a block of blocks and the blocks, each chosen by the generator for
@@ -223,9 +248,12 @@ the smallest total, with a property of two values a bit and the sparse `confusab
 keys by low byte, a bucket by high byte, and the five versions' answers in one entry. In the source,
 the statics are about 270 KB.
 
-**Memory.** A read, a refusal and a judgement of a text that is in its form allocate nothing, which
-`tests/allocations.rs` counts, on refused texts too. A form that changes the text makes it, a
-skeleton makes its string, and a `ConfusableScope` keeps its names.
+**Allocations.** A read, a refusal and a judgement of a text that is in its form allocate nothing,
+which `tests/allocations.rs` counts, on refused texts too. A text that is kept is one allocation of
+its size: a value, a refusal's `value`, a skeleton, and the name and skeleton in a
+`ConfusableScope`.
+A run of more than four marks that the quick check cannot settle makes the dependency's buffer grow
+by doubling, which the same test holds to tens of allocations for 100,000 marks.
 
 ## Requirements
 

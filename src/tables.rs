@@ -9,9 +9,48 @@
 #![allow(clippy::all, missing_docs)]
 
 /// The version of Unicode that every table but UTS #39's own is read from.
+#[allow(dead_code)]
 pub(crate) const UNICODE_VERSION: (u8, u8, u8) = (18, 0, 0);
 
 /// A `General_Category`: the value of a code point's property in `DerivedGeneralCategory.txt`.
+///
+/// ```compile_fail,E0004
+/// use ltr8_unicode_identifier::GeneralCategory;
+/// fn f(value: GeneralCategory) -> u8 {
+///     match value {
+///         GeneralCategory::Control => 0,
+///         GeneralCategory::Format => 0,
+///         GeneralCategory::Unassigned => 0,
+///         GeneralCategory::PrivateUse => 0,
+///         GeneralCategory::Surrogate => 0,
+///         GeneralCategory::LowercaseLetter => 0,
+///         GeneralCategory::ModifierLetter => 0,
+///         GeneralCategory::OtherLetter => 0,
+///         GeneralCategory::TitlecaseLetter => 0,
+///         GeneralCategory::UppercaseLetter => 0,
+///         GeneralCategory::SpacingMark => 0,
+///         GeneralCategory::EnclosingMark => 0,
+///         GeneralCategory::NonspacingMark => 0,
+///         GeneralCategory::DecimalNumber => 0,
+///         GeneralCategory::LetterNumber => 0,
+///         GeneralCategory::OtherNumber => 0,
+///         GeneralCategory::ConnectorPunctuation => 0,
+///         GeneralCategory::DashPunctuation => 0,
+///         GeneralCategory::ClosePunctuation => 0,
+///         GeneralCategory::FinalPunctuation => 0,
+///         GeneralCategory::InitialPunctuation => 0,
+///         GeneralCategory::OtherPunctuation => 0,
+///         GeneralCategory::OpenPunctuation => 0,
+///         GeneralCategory::CurrencySymbol => 0,
+///         GeneralCategory::ModifierSymbol => 0,
+///         GeneralCategory::MathSymbol => 0,
+///         GeneralCategory::OtherSymbol => 0,
+///         GeneralCategory::LineSeparator => 0,
+///         GeneralCategory::ParagraphSeparator => 0,
+///         GeneralCategory::SpaceSeparator => 0,
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum GeneralCategory {
@@ -114,6 +153,37 @@ impl GeneralCategory {
 }
 
 /// A `Bidi_Class`: the value of a code point's property in `DerivedBidiClass.txt`.
+///
+/// ```compile_fail,E0004
+/// use ltr8_unicode_identifier::BidiClass;
+/// fn f(value: BidiClass) -> u8 {
+///     match value {
+///         BidiClass::ArabicLetter => 0,
+///         BidiClass::ArabicNumber => 0,
+///         BidiClass::ParagraphSeparator => 0,
+///         BidiClass::BoundaryNeutral => 0,
+///         BidiClass::CommonSeparator => 0,
+///         BidiClass::EuropeanNumber => 0,
+///         BidiClass::EuropeanSeparator => 0,
+///         BidiClass::EuropeanTerminator => 0,
+///         BidiClass::FirstStrongIsolate => 0,
+///         BidiClass::LeftToRight => 0,
+///         BidiClass::LeftToRightEmbedding => 0,
+///         BidiClass::LeftToRightIsolate => 0,
+///         BidiClass::LeftToRightOverride => 0,
+///         BidiClass::NonspacingMark => 0,
+///         BidiClass::OtherNeutral => 0,
+///         BidiClass::PopDirectionalFormat => 0,
+///         BidiClass::PopDirectionalIsolate => 0,
+///         BidiClass::RightToLeft => 0,
+///         BidiClass::RightToLeftEmbedding => 0,
+///         BidiClass::RightToLeftIsolate => 0,
+///         BidiClass::RightToLeftOverride => 0,
+///         BidiClass::SegmentSeparator => 0,
+///         BidiClass::WhiteSpace => 0,
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum BidiClass {
@@ -195,6 +265,20 @@ impl BidiClass {
 }
 
 /// A `Joining_Type`: the value of a code point's property in `ArabicShaping.txt`.
+///
+/// ```compile_fail,E0004
+/// use ltr8_unicode_identifier::JoiningType;
+/// fn f(value: JoiningType) -> u8 {
+///     match value {
+///         JoiningType::JoinCausing => 0,
+///         JoiningType::DualJoining => 0,
+///         JoiningType::LeftJoining => 0,
+///         JoiningType::RightJoining => 0,
+///         JoiningType::Transparent => 0,
+///         JoiningType::NonJoining => 0,
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum JoiningType {
@@ -225,6 +309,193 @@ impl JoiningType {
 }
 
 /// A `Script`: the value of a code point's property in `Scripts.txt`.
+///
+/// ```compile_fail,E0004
+/// use ltr8_unicode_identifier::Script;
+/// fn f(value: Script) -> u8 {
+///     match value {
+///         Script::Adlam => 0,
+///         Script::CaucasianAlbanian => 0,
+///         Script::Ahom => 0,
+///         Script::Arabic => 0,
+///         Script::ImperialAramaic => 0,
+///         Script::Armenian => 0,
+///         Script::Avestan => 0,
+///         Script::Balinese => 0,
+///         Script::Bamum => 0,
+///         Script::BassaVah => 0,
+///         Script::Batak => 0,
+///         Script::Bengali => 0,
+///         Script::BeriaErfe => 0,
+///         Script::Bhaiksuki => 0,
+///         Script::Bopomofo => 0,
+///         Script::Brahmi => 0,
+///         Script::Braille => 0,
+///         Script::Buginese => 0,
+///         Script::Buhid => 0,
+///         Script::Chakma => 0,
+///         Script::CanadianAboriginal => 0,
+///         Script::Carian => 0,
+///         Script::Cham => 0,
+///         Script::Cherokee => 0,
+///         Script::Chorasmian => 0,
+///         Script::Coptic => 0,
+///         Script::CyproMinoan => 0,
+///         Script::Cypriot => 0,
+///         Script::Cyrillic => 0,
+///         Script::Devanagari => 0,
+///         Script::DivesAkuru => 0,
+///         Script::Dogra => 0,
+///         Script::Deseret => 0,
+///         Script::Duployan => 0,
+///         Script::EgyptianHieroglyphs => 0,
+///         Script::Elbasan => 0,
+///         Script::Elymaic => 0,
+///         Script::Ethiopic => 0,
+///         Script::Garay => 0,
+///         Script::Georgian => 0,
+///         Script::Glagolitic => 0,
+///         Script::GunjalaGondi => 0,
+///         Script::MasaramGondi => 0,
+///         Script::Gothic => 0,
+///         Script::Grantha => 0,
+///         Script::Greek => 0,
+///         Script::Gujarati => 0,
+///         Script::GurungKhema => 0,
+///         Script::Gurmukhi => 0,
+///         Script::Hangul => 0,
+///         Script::Han => 0,
+///         Script::Hanunoo => 0,
+///         Script::Hatran => 0,
+///         Script::Hebrew => 0,
+///         Script::Hiragana => 0,
+///         Script::AnatolianHieroglyphs => 0,
+///         Script::PahawhHmong => 0,
+///         Script::NyiakengPuachueHmong => 0,
+///         Script::KatakanaOrHiragana => 0,
+///         Script::OldHungarian => 0,
+///         Script::OldItalic => 0,
+///         Script::Javanese => 0,
+///         Script::Jurchen => 0,
+///         Script::KayahLi => 0,
+///         Script::Katakana => 0,
+///         Script::Kawi => 0,
+///         Script::Kharoshthi => 0,
+///         Script::Khmer => 0,
+///         Script::Khojki => 0,
+///         Script::KhitanSmallScript => 0,
+///         Script::Kannada => 0,
+///         Script::KiratRai => 0,
+///         Script::Kaithi => 0,
+///         Script::TaiTham => 0,
+///         Script::Lao => 0,
+///         Script::Latin => 0,
+///         Script::Lepcha => 0,
+///         Script::Limbu => 0,
+///         Script::LinearA => 0,
+///         Script::LinearB => 0,
+///         Script::Lisu => 0,
+///         Script::Lycian => 0,
+///         Script::Lydian => 0,
+///         Script::Mahajani => 0,
+///         Script::Makasar => 0,
+///         Script::Mandaic => 0,
+///         Script::Manichaean => 0,
+///         Script::Marchen => 0,
+///         Script::Medefaidrin => 0,
+///         Script::MendeKikakui => 0,
+///         Script::MeroiticCursive => 0,
+///         Script::MeroiticHieroglyphs => 0,
+///         Script::Malayalam => 0,
+///         Script::Modi => 0,
+///         Script::Mongolian => 0,
+///         Script::Mro => 0,
+///         Script::MeeteiMayek => 0,
+///         Script::Multani => 0,
+///         Script::Myanmar => 0,
+///         Script::NagMundari => 0,
+///         Script::Nandinagari => 0,
+///         Script::OldNorthArabian => 0,
+///         Script::Nabataean => 0,
+///         Script::Newa => 0,
+///         Script::Nko => 0,
+///         Script::Nushu => 0,
+///         Script::Ogham => 0,
+///         Script::OlChiki => 0,
+///         Script::OlOnal => 0,
+///         Script::OldTurkic => 0,
+///         Script::Oriya => 0,
+///         Script::Osage => 0,
+///         Script::Osmanya => 0,
+///         Script::OldUyghur => 0,
+///         Script::Palmyrene => 0,
+///         Script::PauCinHau => 0,
+///         Script::ProtoCuneiform => 0,
+///         Script::OldPermic => 0,
+///         Script::PhagsPa => 0,
+///         Script::InscriptionalPahlavi => 0,
+///         Script::PsalterPahlavi => 0,
+///         Script::Phoenician => 0,
+///         Script::Miao => 0,
+///         Script::InscriptionalParthian => 0,
+///         Script::Rejang => 0,
+///         Script::HanifiRohingya => 0,
+///         Script::Runic => 0,
+///         Script::Samaritan => 0,
+///         Script::OldSouthArabian => 0,
+///         Script::Saurashtra => 0,
+///         Script::Seal => 0,
+///         Script::SignWriting => 0,
+///         Script::Shavian => 0,
+///         Script::Sharada => 0,
+///         Script::Siddham => 0,
+///         Script::Sidetic => 0,
+///         Script::Khudawadi => 0,
+///         Script::Sinhala => 0,
+///         Script::Sogdian => 0,
+///         Script::OldSogdian => 0,
+///         Script::SoraSompeng => 0,
+///         Script::Soyombo => 0,
+///         Script::Sundanese => 0,
+///         Script::Sunuwar => 0,
+///         Script::SylotiNagri => 0,
+///         Script::Syriac => 0,
+///         Script::Tagbanwa => 0,
+///         Script::Takri => 0,
+///         Script::TaiLe => 0,
+///         Script::NewTaiLue => 0,
+///         Script::Tamil => 0,
+///         Script::Tangut => 0,
+///         Script::TaiViet => 0,
+///         Script::TaiYo => 0,
+///         Script::Telugu => 0,
+///         Script::Tifinagh => 0,
+///         Script::Tagalog => 0,
+///         Script::Thaana => 0,
+///         Script::Thai => 0,
+///         Script::Tibetan => 0,
+///         Script::Tirhuta => 0,
+///         Script::Tangsa => 0,
+///         Script::Todhri => 0,
+///         Script::TolongSiki => 0,
+///         Script::Toto => 0,
+///         Script::TuluTigalari => 0,
+///         Script::Ugaritic => 0,
+///         Script::Vai => 0,
+///         Script::Vithkuqi => 0,
+///         Script::WarangCiti => 0,
+///         Script::Wancho => 0,
+///         Script::OldPersian => 0,
+///         Script::Cuneiform => 0,
+///         Script::Yezidi => 0,
+///         Script::Yi => 0,
+///         Script::ZanabazarSquare => 0,
+///         Script::Inherited => 0,
+///         Script::Common => 0,
+///         Script::Unknown => 0,
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Script {

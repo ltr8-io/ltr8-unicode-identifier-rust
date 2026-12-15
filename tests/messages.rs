@@ -174,3 +174,36 @@ fn the_other_errors_say_what_they_are() {
     );
     assert_eq!(Rule::Empty.name(), "EMPTY");
 }
+
+/// A version is named by its text, `16.0`, and by no other spelling.
+#[test]
+fn a_version_is_read_from_its_text_alone() {
+    for (text, version) in [
+        ("15.0", UnicodeVersion::V15_0),
+        ("15.1", UnicodeVersion::V15_1),
+        ("16.0", UnicodeVersion::V16_0),
+        ("17.0", UnicodeVersion::V17_0),
+        ("18.0", UnicodeVersion::V18_0),
+    ] {
+        assert_eq!(text.parse::<UnicodeVersion>(), Ok(version));
+        assert_eq!(version.to_string(), text);
+    }
+    for text in [
+        "16", "16.", "16.00", " 16.0", "16.0 ", "v16.0", "1", "", "15", "18", "19.0", "14.0",
+    ] {
+        assert!(text.parse::<UnicodeVersion>().is_err(), "{text:?}");
+    }
+}
+
+/// The names of the rules and of the constraints are texts, and a width and a precision act on
+/// them as on a `String`.
+#[test]
+fn a_name_is_padded_as_a_string_is() {
+    assert_eq!(format!("{:>8}|", Rule::Empty), "   EMPTY|");
+    assert_eq!(format!("{:<8}|", Rule::Empty), "EMPTY   |");
+    assert_eq!(format!("{:^9}|", Rule::Empty), "  EMPTY  |");
+    assert_eq!(format!("{:*>8.3}|", Rule::MedialAtEnd), "*****MED|");
+    assert_eq!(format!("{:>12}|", Constraint::MinLength), "  min_length|");
+    assert_eq!(format!("{:.3}|", Constraint::MaxLength), "max|");
+    assert_eq!(format!("{:>6}|", UnicodeVersion::V16_0), "  16.0|");
+}

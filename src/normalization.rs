@@ -85,13 +85,23 @@ impl Normalization {
         match self {
             Normalization::None => String::from(text),
             Normalization::AsciiCasefold => text.to_ascii_lowercase(),
-            Normalization::Nfc => text.chars().nfc().collect(),
-            Normalization::Nfd => text.chars().nfd().collect(),
-            Normalization::Nfkc => text.chars().nfkc().collect(),
-            Normalization::Nfkd => text.chars().nfkd().collect(),
-            Normalization::NfkcCasefold => folded(text).collect(),
+            Normalization::Nfc => exact(|| text.chars().nfc()),
+            Normalization::Nfd => exact(|| text.chars().nfd()),
+            Normalization::Nfkc => exact(|| text.chars().nfkc()),
+            Normalization::Nfkd => exact(|| text.chars().nfkd()),
+            Normalization::NfkcCasefold => exact(|| folded(text)),
         }
     }
+}
+
+/// The characters in one allocation of exactly their size. A string collected from an iterator
+/// grows by doubling and keeps up to twice what it needs, and a value is kept: in a refusal, in a
+/// scope, by a caller. The iterator is run twice, the first time to measure.
+pub(crate) fn exact<I: Iterator<Item = char>>(chars: impl Fn() -> I) -> String {
+    let size = chars().map(char::len_utf8).sum();
+    let mut text = String::with_capacity(size);
+    text.extend(chars());
+    text
 }
 
 /// What a quick check says, or what the slow one does where the quick one cannot say.

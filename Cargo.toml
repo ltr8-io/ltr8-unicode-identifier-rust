@@ -11,7 +11,7 @@ repository = "https://github.com/ltr8-io/ltr8-unicode-identifier-rust"
 readme = "README.md"
 keywords = ["unicode", "identifier", "normalization", "confusables", "uax31"]
 categories = ["text-processing", "parser-implementations", "no-std"]
-include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/NOTICE", "/README.md"]
+include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/LICENSE-unicode.txt", "/NOTICE", "/README.md"]
 
 [dependencies]
 # Normalization alone: Rust's standard library has none. Every other table is the library's own,

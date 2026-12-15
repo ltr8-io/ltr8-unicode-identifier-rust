@@ -69,7 +69,7 @@ fetch_file() {
   fi
   echo "==> fetching $1"
   mkdir -p "$(dirname "$path")"
-  curl --fail --silent --show-error --location --max-time 300 --output "$path.part" "$url"
+  curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 300 --output "$path.part" "$url"
   if [ "$(shasum -a 256 "$path.part" | cut -d' ' -f1)" != "$digest" ]; then
     rm -f "$path.part"
     echo "$1 is not the file whose digest is $digest" >&2

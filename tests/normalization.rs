@@ -6,7 +6,7 @@ mod support;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use ltr8_unicode_identifier::{Normalization, UNICODE_VERSION};
+use ltr8_unicode_identifier::{Normalization, Unicode, UnicodeVersion};
 use support::{Random, chars, nfkc_cf, normalization_test};
 use unicode_normalization::UnicodeNormalization;
 
@@ -74,7 +74,7 @@ fn the_four_forms_conform_to_normalization_test() {
 #[test]
 fn the_unicode_version_of_the_normalization_is_that_of_the_tables() {
     assert_eq!(unicode_normalization::UNICODE_VERSION, (18, 0, 0));
-    assert_eq!(UNICODE_VERSION, (18, 0, 0));
+    assert_eq!(Unicode::latest().version(), UnicodeVersion::V18_0);
 }
 
 #[test]

@@ -8,9 +8,6 @@ use core::str::FromStr;
 use crate::error::ParseScriptError;
 use crate::tables::{self, BidiClass, GeneralCategory, JoiningType, Script};
 
-/// The version of Unicode that every property here is of: 18.0.0, as the tables are generated.
-pub const UNICODE_VERSION: (u8, u8, u8) = tables::UNICODE_VERSION;
-
 /// U+200C ZERO WIDTH NON-JOINER.
 pub const ZWNJ: char = '\u{200C}';
 

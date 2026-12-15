@@ -1,17 +1,65 @@
 //! Measures what the library costs in time: `measure`, in release mode, prints a line for each
 //! question: the nanoseconds of one call, over a text of the size said. Each text is the dearest
-//! that the question has, as `tests/cost.rs` holds it. Peak memory: run under `/usr/bin/time -l` on
-//! macOS or `-v` on Linux.
+//! that the question has, as `tests/cost.rs` holds it, and the peak memory of the dearest, as a
+//! multiple of the text's bytes, at 65,536 and at 1,048,576 characters.
 //!
 //! The sizes of what the tables add to a program are measured by `scripts/measure-size.sh`.
 
+// The one `unsafe` is the allocator that finds the peak, which passes every call on unchanged.
+#![allow(unsafe_code)]
+
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use ltr8_unicode_identifier::{
     IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel, Unicode, bidi_class,
     general_category, is_xid_continue, is_xid_start, joiner_permitted,
 };
+
+/// An allocator that keeps the most bytes that were live at once since `reset`, to measure the peak
+/// memory of a call. It is the one `unsafe` of the example, and passes every call on unchanged.
+struct Peak;
+
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static HIGH: AtomicUsize = AtomicUsize::new(0);
+
+fn grow(by: usize) {
+    let live = LIVE.fetch_add(by, Ordering::Relaxed) + by;
+    HIGH.fetch_max(live, Ordering::Relaxed);
+}
+
+// SAFETY: every call is passed on to the system allocator unchanged.
+unsafe impl GlobalAlloc for Peak {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        grow(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if size > layout.size() {
+            grow(size - layout.size());
+        } else {
+            LIVE.fetch_sub(layout.size() - size, Ordering::Relaxed);
+        }
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static PEAK: Peak = Peak;
+
+/// The most bytes that a call has live at once, above those live before it.
+fn peak(work: impl FnOnce()) -> usize {
+    let before = LIVE.load(Ordering::Relaxed);
+    HIGH.store(before, Ordering::Relaxed);
+    work();
+    HIGH.load(Ordering::Relaxed) - before
+}
 
 /// The nanoseconds of one call, the fastest of five runs of as many calls as make `budget` of them.
 fn nanos(calls: u32, mut work: impl FnMut()) -> f64 {
@@ -250,4 +298,100 @@ fn main() {
             black_box(unicode.first_collision(black_box(&names)));
         }),
     );
+
+    // The dearest parse: U+FDFA, 18 characters in NFKC, in a text that the limit lets in, refused
+    // at byte 6 and still made into its form whole.
+    for (name, form) in [
+        ("NFKC", Normalization::Nfkc),
+        ("NFKC_CASEFOLD", Normalization::NfkcCasefold),
+    ] {
+        for limit in [256usize, 2048] {
+            let profile = IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap();
+            let parser = IdentifierParser::builder(profile)
+                .max_length(limit)
+                .build()
+                .unwrap();
+            let text = "\u{fdfa}".repeat(limit / 3);
+            line(
+                &format!("parse, {name}, U+FDFA to the limit, refused at byte 6"),
+                &format!("{} B", text.len()),
+                nanos(2_000, || {
+                    black_box(parser.parse(black_box(text.as_str()))).ok();
+                }),
+            );
+        }
+    }
+
+    println!(
+        "\n{:<54} {:>10} {:>14} {:>10}",
+        "peak memory of one call", "text", "time", "peak"
+    );
+    let mark = |n: usize| format!("x{}", "\u{323}".repeat(n));
+    let reorder = |n: usize| format!("x{}", "\u{301}\u{316}\u{302}\u{323}".repeat(n / 4));
+    let fdfa = |n: usize| "\u{fdfa}".repeat(n / 4);
+    let expand = |n: usize| "\u{fdfa}\u{2474}\u{ff21}".repeat(n / 3);
+    type Ask<'a> = Box<dyn Fn(&str) + 'a>;
+    type Question<'a> = (&'a str, &'a dyn Fn(usize) -> String, Ask<'a>);
+    let questions: Vec<Question> = vec![
+        (
+            "violation, NFC, a run of one mark",
+            &mark,
+            Box::new(|t| {
+                black_box(profile.violation(t));
+            }),
+        ),
+        (
+            "Nfc.apply, marks to reorder",
+            &reorder,
+            Box::new(|t| {
+                black_box(Normalization::Nfc.apply(t));
+            }),
+        ),
+        (
+            "Nfkc.apply, U+FDFA",
+            &fdfa,
+            Box::new(|t| {
+                black_box(Normalization::Nfkc.apply(t));
+            }),
+        ),
+        (
+            "NfkcCasefold.apply, marks to reorder",
+            &reorder,
+            Box::new(|t| {
+                black_box(Normalization::NfkcCasefold.apply(t));
+            }),
+        ),
+        (
+            "skeleton, marks to reorder",
+            &reorder,
+            Box::new(|t| {
+                black_box(unicode.skeleton(t));
+            }),
+        ),
+        (
+            "skeleton, expanding characters",
+            &expand,
+            Box::new(|t| {
+                black_box(unicode.skeleton(t));
+            }),
+        ),
+    ];
+    for n in [65_536usize, 1_048_576] {
+        for (name, make, ask) in &questions {
+            let text = make(n);
+            let mut used = 0;
+            let start = Instant::now();
+            used = used.max(peak(|| ask(&text)));
+            let elapsed = start.elapsed();
+            println!(
+                "{name:<54} {:>8} B {:>11.2} ms {:>6.1}x",
+                text.len(),
+                elapsed.as_secs_f64() * 1e3,
+                used as f64 / text.len() as f64
+            );
+        }
+    }
 }

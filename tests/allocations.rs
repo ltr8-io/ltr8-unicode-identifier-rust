@@ -11,31 +11,52 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel, Script, Unicode,
-    bidi_class, general_category, is_xid_continue, joiner_permitted,
+    Base, IdentifierError, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel,
+    Script, Unicode, bidi_class, general_category, is_xid_continue, joiner_permitted,
 };
 
 struct Counting;
 
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+/// The bytes that are allocated and not yet freed.
+static LIVE: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call is passed on to the system allocator unchanged.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        LIVE.fetch_add(layout.size(), Ordering::SeqCst);
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size(), Ordering::SeqCst);
         unsafe { System.dealloc(pointer, layout) }
     }
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        LIVE.fetch_add(size, Ordering::SeqCst);
+        LIVE.fetch_sub(layout.size(), Ordering::SeqCst);
         unsafe { System.realloc(pointer, layout, size) }
     }
 }
 
 #[global_allocator]
 static COUNTING: Counting = Counting;
+
+/// What a piece of work makes and keeps: its result, the allocations it made, and the bytes that
+/// are still allocated when it returns, which are its result's.
+fn keep<R>(work: impl FnOnce() -> R) -> (R, usize, usize) {
+    let (allocations, live) = (
+        ALLOCATIONS.load(Ordering::SeqCst),
+        LIVE.load(Ordering::SeqCst),
+    );
+    let result = work();
+    (
+        result,
+        ALLOCATIONS.load(Ordering::SeqCst) - allocations,
+        LIVE.load(Ordering::SeqCst) - live,
+    )
+}
 
 fn count<R>(work: impl FnOnce() -> R) -> (R, usize) {
     let before = ALLOCATIONS.load(Ordering::SeqCst);
@@ -157,20 +178,92 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
-fn what_makes_a_string_is_counted_for_what_it_is() {
-    let parser = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+/// A text that is kept is one allocation of its size: a value, `Syntax.value`, a skeleton and the
+/// names of a scope. A string collected from an iterator would keep up to twice what it needs.
+fn what_is_kept_is_one_allocation_of_its_size() {
+    let nfkc = IdentifierProfile::builder()
+        .normalization(Normalization::Nfkc)
         .build()
         .unwrap();
-    // The form changes the text: one value, and a refusal after it holds that value.
-    let (read, allocations) = count(|| parser.parse("e\u{301}x").unwrap().into_owned());
-    assert_eq!(read, "\u{e9}x");
+    let parser = IdentifierParser::builder(nfkc)
+        .max_length(2048)
+        .build()
+        .unwrap();
+    // No mark is pending, so the dependency makes no buffer of its own, and the value is the only
+    // allocation: one, of its 600 bytes.
+    let wide = "\u{ff21}".repeat(600);
+    let (value, allocations, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    let (value, allocations, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), allocations, bytes),
+        (600, 600, 1, 600)
+    );
+    let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
+    let IdentifierError::Syntax {
+        value: Some(value),
+        index,
+        ..
+    } = error
+    else {
+        panic!("a refusal that holds the value")
+    };
+    assert_eq!(
+        (index, value.len(), value.capacity(), bytes),
+        (600, 601, 601, 601)
+    );
     assert!(allocations >= 1);
-    let (_, allocations) = count(|| parser.parse("e\u{301}-").unwrap_err());
-    assert!(allocations >= 1);
-    // A skeleton is a string, and a name added to a scope is kept.
+    // The decomposition of U+FDFA is 21 times its text, and what is kept is the text alone.
+    let long = format!("{}!", "\u{fdfa}".repeat(600));
+    let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&long).into_owned());
+    assert_eq!(
+        (value.len(), value.capacity(), bytes),
+        (19_801, 19_801, 19_801)
+    );
+    let big = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::Nfkc)
+            .build()
+            .unwrap(),
+    )
+    .max_length(2048)
+    .build()
+    .unwrap();
+    let (error, _, bytes) = keep(|| big.parse(&long[..1800]).unwrap_err());
+    let IdentifierError::Syntax {
+        value: Some(value), ..
+    } = error
+    else {
+        panic!("a value")
+    };
+    assert_eq!((value.capacity(), bytes), (value.len(), value.len()));
     let unicode = Unicode::latest();
-    let (_, allocations) = count(|| unicode.skeleton("paypal"));
-    assert!(allocations >= 1);
+    let (skeleton, _, bytes) = keep(|| unicode.skeleton(&long));
+    assert_eq!(
+        (skeleton.capacity(), bytes),
+        (skeleton.len(), skeleton.len())
+    );
+    let latin_and_cyrillic = "p\u{430}".repeat(500);
+    let (skeleton, allocations, bytes) = keep(|| unicode.skeleton(&latin_and_cyrillic));
+    assert_eq!(
+        (skeleton.len(), skeleton.capacity(), allocations, bytes),
+        (1000, 1000, 1, 1000)
+    );
+    // A scope keeps a skeleton and a name, each exact: a name of 1,000 bytes keeps 2 x 999 more
+    // than one of 1, over the same node of the tree.
+    let kept = |name: &str| {
+        let mut scope = unicode.confusable_scope();
+        let ((), allocations, bytes) = keep(|| {
+            let _ = scope.add(name);
+        });
+        (allocations, bytes)
+    };
+    let (one, many) = (kept("a"), kept(&"a".repeat(1000)));
+    assert_eq!((one.0, many.0), (3, 3));
+    assert_eq!(many.1 - one.1, 2 * 999);
 }
 
 /// A text of many marks in a row costs the form a buffer that grows by doubling, and no allocation
@@ -190,6 +283,6 @@ fn a_long_run_of_marks_allocates_by_doubling() {
 #[test]
 fn allocations_are_counted() {
     a_read_a_refusal_and_a_judgement_allocate_nothing();
-    what_makes_a_string_is_counted_for_what_it_is();
+    what_is_kept_is_one_allocation_of_its_size();
     a_long_run_of_marks_allocates_by_doubling();
 }
