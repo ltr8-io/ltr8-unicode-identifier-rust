@@ -170,11 +170,11 @@ space other than U+0020, as an addition). Options that make no parser are refuse
 | `min_length` | 0 | `max_length` |
 
 The length is judged first, before the text is parsed: a text over `max_length` is refused as
-`Constraint::MaxLength` whatever else is wrong with it, and one under `min_length` as `MinLength`.
-A length is of code points: a character is one however many octets it has, so 256 characters of
-four octets are 256, and each maximal subpart of octets that are no UTF-8, such as `E2 82`, is one
-(Unicode section 3.9). It is of the text as given, before the form is applied. A refusal names the option, and says `in code
-points`.
+`Constraint::MaxLength` whatever else is wrong with it, and one under `min_length` as `MinLength`. A
+length is of code points: a character is one however many octets it has, so 256 characters of four
+octets are 256, and each maximal subpart of octets that are no UTF-8, such as `E2 82`, is one
+(Unicode section 3.9). It is of the text as given, before the form is applied. A refusal names the
+option, and says `in code points`.
 
 The limit bounds `parse`. The other questions take a text of any size and cost time in line with it:
 no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
