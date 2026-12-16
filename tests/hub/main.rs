@@ -26,7 +26,7 @@ const MARKS_IN_A_ROW: i64 = 30;
 #[derive(Debug, PartialEq)]
 enum Said {
     Accepted(String),
-    Reason(&'static str, usize, Option<String>),
+    Reason(&'static str, usize),
     Constraint(&'static str),
     /// A limit's name, its figure and its index in bytes.
     Limit(&'static str, i64, usize),
@@ -444,9 +444,11 @@ fn a_wrong_answer_fails() {
         text_case("1a", reason("NOT_START_CHARACTER", 0), none()),
         text_case("a-", reason("NOT_IDENTIFIER_CHARACTER", 1), none()),
         text_case("a\u{e9}-", reason("NOT_IDENTIFIER_CHARACTER", 2), none()),
+        // Under NFKC the value is `a--`, refused at its 2nd character, which U+FF0D makes: the
+        // index is the text's 2nd character, and the text holds no other.
         text_case(
             "a\u{ff0d}-",
-            reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a--"),
+            reason("NOT_IDENTIFIER_CHARACTER", 1),
             json!({ "normalization": "NFKC" }),
         ),
         text_case("abc", constraint("max_length"), json!({ "max_length": 2 })),
@@ -516,20 +518,14 @@ fn a_wrong_answer_fails() {
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 9);
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 9);
     plant(&|c| c.answer = reason("NOT_START_CHARACTER", 1), 10);
-    // A value of a refusal: another, the same with the index beside it, none where there is one,
-    // and one where there is none.
+    // The index of a refusal after a form, which is 1 for `a`, U+FF0D and `-` under NFKC: one on,
+    // and one before.
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 5);
+    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 5);
+    // A case that states a value of a refusal, which no refusal holds.
     plant(
-        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a-+"),
+        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a--"),
         5,
-    );
-    plant(
-        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 2, "a--"),
-        5,
-    );
-    plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 1), 5);
-    plant(
-        &|c| c.answer = reason_with_value("NOT_IDENTIFIER_CHARACTER", 1, "a-"),
-        3,
     );
     // A constraint, and each option's name for it.
     plant(&|c| c.answer = constraint("min_length"), 6);
@@ -592,9 +588,7 @@ enum Way {
 fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierParserError>) -> Said {
     match result {
         Ok(value) => Said::Accepted(value.into_owned()),
-        Err(IdentifierParserError::Syntax {
-            rule, index, value, ..
-        }) => Said::Reason(rule.name(), index, value),
+        Err(IdentifierParserError::Syntax { rule, index, .. }) => Said::Reason(rule.name(), index),
         Err(IdentifierParserError::Constraint { constraint, .. }) => {
             Said::Constraint(constraint.name())
         }
@@ -726,8 +720,8 @@ fn judge(case: &Case) -> Result<(), String> {
         ],
         other => return Err(format!("{other:?} is a case that this port does not run")),
     };
-    // A refusal's index is in code points of the text, or of the value where it holds one, and
-    // octets for a case of octets.
+    // A refusal's index is in code points of the text as given, and in octets for a case of
+    // octets. The library answers in bytes of it, and the value that a form makes is not asked.
     let expected = match &case.answer {
         Answer::Accepted(value) => Said::Accepted(text_of(value, "`accepted`")?),
         Answer::Constraint(name) => match name.as_str() {
@@ -739,12 +733,11 @@ fn judge(case: &Case) -> Result<(), String> {
             let Some(index) = index else {
                 return Err("a refusal of a reason states no index".into());
             };
-            let value = value.as_ref().map(|v| text_of(v, "`value`")).transpose()?;
-            // A limit's index is into the text as it is given, and it holds no value.
+            // A refusal holds no value, and no case states one: every index is into the text.
+            if value.is_some() {
+                return Err("a refusal holds no value, and a case states one".into());
+            }
             if let Some(limit) = limit_named(name) {
-                if value.is_some() {
-                    return Err("a limit holds no value".into());
-                }
                 let index = match &case.asked {
                     Asked::Octets(octets) if *index > octets.len() => {
                         return Err(format!("the index {index} is past the end of the octets"));
@@ -756,18 +749,17 @@ fn judge(case: &Case) -> Result<(), String> {
                 Said::Limit(limit.name(), figure_of(limit), index)
             } else {
                 let name = reason_named(name)?;
-                let index = match (&case.asked, &value) {
-                    (Asked::Octets(octets), _) => {
+                let index = match &case.asked {
+                    Asked::Octets(octets) => {
                         if *index > octets.len() {
                             return Err(format!("the index {index} is past the end of the octets"));
                         }
                         *index
                     }
-                    (Asked::Text(_), Some(value)) => byte_index(value, *index)?,
-                    (Asked::Text(text), None) => byte_index(text, *index)?,
+                    Asked::Text(text) => byte_index(text, *index)?,
                     _ => return Err("a case that asks nothing refuses a reason".into()),
                 };
-                Said::Reason(name, index, value)
+                Said::Reason(name, index)
             }
         }
         Answer::Options => return Err("unreachable".into()),

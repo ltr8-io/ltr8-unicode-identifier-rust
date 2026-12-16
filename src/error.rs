@@ -2,11 +2,9 @@
 //! passes, why a profile is incoherent, and why options make no parser.
 //!
 //! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number,
-//! and never a character of what was refused, so that a program can log either. Two fields hold
-//! text, which a caller reads by name: `value` of [`IdentifierParserError::Syntax`], and the code
-//! point of a [`Violation`].
+//! and never a character of what was refused, so that a program can log either. One field holds a
+//! character, which a caller reads by name: the code point of a [`Violation`].
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -243,11 +241,10 @@ impl fmt::Display for Limit {
 /// the parser declines the value's length, and a `Limit` error that the text is more than the
 /// library reads, which no option moves. None is a kind of another.
 ///
-/// **It holds nothing of the text but `value`.** `Display` and `Debug` give the rule and the
-/// index, the constraint, or the limit, and never a character, so a program can log the error.
-/// `value` is what the profile's form made of the text, where that is not the text, and the index
-/// is then into it. It is there for a caller that shows a refusal, and `Debug` says only that it is
-/// there and how long it is.
+/// **It holds nothing of the text.** `Display` and `Debug` give the rule and the index, the
+/// constraint, or the limit, and never a character, so a program can log the error. A `Syntax`
+/// index is a byte of the text as the caller gave it, and the start of the character written that
+/// the refusal is for, whether or not the profile's form changed the text.
 ///
 /// A minor version may add a kind; a caller that matches every one keeps a default arm.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -258,11 +255,10 @@ pub enum IdentifierParserError {
     Syntax {
         /// Why.
         rule: Rule,
-        /// The byte where the character refused starts, into `value` where there is one, and into
-        /// the text otherwise.
+        /// The byte of the text, as given, where the character refused starts. Where the form
+        /// changed the text, it is the start of the character written whose form holds the one
+        /// refused, which is the start of a run that the form composes or reorders as one.
         index: usize,
-        /// What the form made of the text, where that is not the text.
-        value: Option<String>,
     },
     /// The length of the value is declined.
     #[non_exhaustive]
@@ -290,7 +286,7 @@ pub enum IdentifierParserError {
 impl fmt::Display for IdentifierParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IdentifierParserError::Syntax { rule, index, .. } => {
+            IdentifierParserError::Syntax { rule, index } => {
                 write!(
                     f,
                     "no identifier: {} ({rule}), at byte {index}",
@@ -318,17 +314,11 @@ impl fmt::Display for IdentifierParserError {
 impl fmt::Debug for IdentifierParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IdentifierParserError::Syntax { rule, index, value } => {
-                let mut shown = f.debug_struct("Syntax");
-                shown.field("rule", rule).field("index", index);
-                match value {
-                    Some(value) => {
-                        shown.field("value", &format_args!("Some({} bytes)", value.len()))
-                    }
-                    None => shown.field("value", &None::<()>),
-                };
-                shown.finish()
-            }
+            IdentifierParserError::Syntax { rule, index } => f
+                .debug_struct("Syntax")
+                .field("rule", rule)
+                .field("index", index)
+                .finish(),
             IdentifierParserError::Constraint { constraint, bound } => f
                 .debug_struct("Constraint")
                 .field("constraint", constraint)

@@ -1,6 +1,6 @@
 //! The refusals hold nothing of the text that a log would keep: a message and a `Debug` have the
-//! rule, the index of a byte and a number, and no character of what was refused. The one field
-//! that holds text is `value`, which `Debug` shows only as a length.
+//! rule, the index of a byte and a number, and no character of what was refused. No refusal holds
+//! the value that the form made of the text.
 
 use ltr8_unicode_identifier::{
     Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit,
@@ -21,32 +21,32 @@ fn a_refusal_of_text_says_the_rule_and_the_index() {
         (
             b"",
             "no identifier: no character (EMPTY), at byte 0",
-            "Syntax { rule: Empty, index: 0, value: None }",
+            "Syntax { rule: Empty, index: 0 }",
         ),
         (
             b"1a",
             "no identifier: a first character that starts no identifier (NOT_START_CHARACTER), at byte 0",
-            "Syntax { rule: NotStartCharacter, index: 0, value: None }",
+            "Syntax { rule: NotStartCharacter, index: 0 }",
         ),
         (
             b"a-",
             "no identifier: a character that is no identifier character (NOT_IDENTIFIER_CHARACTER), at byte 1",
-            "Syntax { rule: NotIdentifierCharacter, index: 1, value: None }",
+            "Syntax { rule: NotIdentifierCharacter, index: 1 }",
         ),
         (
             b"a\xFF",
             "no identifier: a character that is no identifier character (NOT_IDENTIFIER_CHARACTER), at byte 1",
-            "Syntax { rule: NotIdentifierCharacter, index: 1, value: None }",
+            "Syntax { rule: NotIdentifierCharacter, index: 1 }",
         ),
         (
             "a\u{200D}".as_bytes(),
             "no identifier: a joiner in no permitted context (JOINER_OUT_OF_CONTEXT), at byte 1",
-            "Syntax { rule: JoinerOutOfContext, index: 1, value: None }",
+            "Syntax { rule: JoinerOutOfContext, index: 1 }",
         ),
         (
             "a\u{301}\u{200C}".as_bytes(),
-            "no identifier: a joiner in no permitted context (JOINER_OUT_OF_CONTEXT), at byte 2",
-            "Syntax { rule: JoinerOutOfContext, index: 2, value: Some(5 bytes) }",
+            "no identifier: a joiner in no permitted context (JOINER_OUT_OF_CONTEXT), at byte 3",
+            "Syntax { rule: JoinerOutOfContext, index: 3 }",
         ),
     ];
     for (text, display, debug) in table {
@@ -220,11 +220,14 @@ fn no_message_holds_a_character_of_the_text() {
             }
         }
     }
-    // The value is there for a caller that shows a refusal, and a log of it says how long it is.
-    let IdentifierParserError::Syntax { value, .. } = folding.parse(&texts[2]).unwrap_err() else {
+    // The refusal holds no field of the text: the index is into the text as it was given.
+    let IdentifierParserError::Syntax { rule, index, .. } = folding.parse(&texts[2]).unwrap_err()
+    else {
         panic!("a syntax error")
     };
-    assert!(value.is_some_and(|value| value.starts_with("aA")));
+    // `a` is one byte and U+FF21 three, so the character refused starts at byte 4 of the text,
+    // where the value `aA` ends at 2.
+    assert_eq!((rule, index), (Rule::NotIdentifierCharacter, 4));
     // A violation prints no character either, and an incoherent profile names its rules alone.
     let violation = IdentifierProfile::builder()
         .build()

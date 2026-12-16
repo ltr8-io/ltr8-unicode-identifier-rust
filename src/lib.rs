@@ -65,9 +65,9 @@
 //!
 //! ```
 //! use ltr8_unicode_identifier::{IdentifierParserError, Rule};
-//! fn f(error: IdentifierParserError) -> Option<(Rule, usize, Option<String>)> {
+//! fn f(error: IdentifierParserError) -> Option<(Rule, usize)> {
 //!     match error {
-//!         IdentifierParserError::Syntax { rule, index, value, .. } => Some((rule, index, value)),
+//!         IdentifierParserError::Syntax { rule, index, .. } => Some((rule, index)),
 //!         _ => None,
 //!     }
 //! }
@@ -75,7 +75,7 @@
 //!
 //! ```compile_fail,E0639
 //! use ltr8_unicode_identifier::{IdentifierParserError, Rule};
-//! let _ = IdentifierParserError::Syntax { rule: Rule::Empty, index: 0, value: None };
+//! let _ = IdentifierParserError::Syntax { rule: Rule::Empty, index: 0 };
 //! ```
 //!
 //! ```
@@ -313,6 +313,7 @@ mod scope;
 #[rustfmt::skip]
 mod tables;
 mod unicode;
+mod written;
 
 pub use error::{
     Constraint, IdentifierParserError, IncoherentProfile, Limit, ParseScriptError,

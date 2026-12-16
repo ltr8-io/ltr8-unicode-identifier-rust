@@ -65,7 +65,6 @@ def answers(loaded, tools):
                         and c["refused"]["reason"] not in limits)
     limit = lambda c: refusal(c) and c["refused"].get("reason") == "INPUT_LENGTH"
     marks = lambda c: refusal(c) and c["refused"].get("reason") == "MARKS_IN_A_ROW"
-    valued = lambda c: reason(c) and "value" in c["refused"]
     constraint = lambda c: refusal(c) and "constraint" in c["refused"]
     is_options = lambda c: refusal(c) and c["refused"].get("options") is True
 
@@ -73,12 +72,12 @@ def answers(loaded, tools):
         """The index counts code points, and the bytes before it are more."""
         if not reason(c) or "input" not in c:
             return False
-        shown = c["refused"].get("value", c["input"])
+        shown = c["input"]
         index = c["refused"]["index"]
         return len(shown[:index].encode("utf-8")) != index
 
     def to_bytes(c):
-        shown = c["refused"].get("value", c["input"])
+        shown = c["input"]
         c["refused"]["index"] = len(shown[: c["refused"]["index"]].encode("utf-8"))
 
     # The value read.
@@ -94,7 +93,7 @@ def answers(loaded, tools):
     # The verdict, each way.
     plant("accepted said to be refused", lambda c: text(c) and accepted(c),
           lambda c: (c.pop("accepted"), c.update(refused={"reason": "EMPTY", "index": 0})))
-    plant("refused said to be accepted", lambda c: text(c) and reason(c) and not valued(c),
+    plant("refused said to be accepted", lambda c: text(c) and reason(c),
           lambda c: (c.pop("refused"), c.update(accepted=c["input"])))
     plant("a reason said to be a constraint", lambda c: text(c) and reason(c),
           lambda c: c.update(refused={"constraint": "max_length"}))
@@ -138,21 +137,18 @@ def answers(loaded, tools):
           lambda c: c["refused"].update(reason="MARKS_IN_A_ROW"))
     plant("a read said to be refused for its marks", lambda c: text(c) and plain(c) and accepted(c),
           lambda c: (c.pop("accepted"), c.update(refused={"reason": "MARKS_IN_A_ROW", "index": 0})))
-    # The reason, of a text, of a text with a value, and of octets.
+    # The reason, of a text and of octets.
     def other(case):
         now = case["refused"]["reason"]
         case["refused"]["reason"] = next(r for r in REASONS if r != now)
 
-    plant("reason", lambda c: text(c) and plain(c) and reason(c) and not valued(c), other)
-    plant("reason with a value", valued, other)
+    plant("reason", lambda c: text(c) and plain(c) and reason(c), other)
     plant("reason of octets", lambda c: octets(c) and reason(c), other)
     # The index: one on, one before, one that counts bytes, and each of those past the end.
-    plant("index", lambda c: text(c) and plain(c) and reason(c) and not valued(c),
+    plant("index", lambda c: text(c) and plain(c) and reason(c),
           lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
     plant("index before", lambda c: text(c) and reason(c) and c["refused"]["index"] > 0,
           lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
-    plant("index of a value", lambda c: valued(c),
-          lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
     plant("index of bytes where a code point is meant", code_point_index_differs, to_bytes)
     plant("index of octets", lambda c: octets(c) and reason(c) and c["refused"]["index"] > 0,
           lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
@@ -161,15 +157,11 @@ def answers(loaded, tools):
     plant("index past the end of octets", lambda c: octets(c) and reason(c),
           lambda c: c["refused"].update(index=len(c["octets"]) // 2 + 1), "past the end")
     plant("index past the end of a text",
-          lambda c: text(c) and reason(c) and not valued(c) and c["refused"]["index"] == len(c["input"]),
+          lambda c: text(c) and reason(c) and c["refused"]["index"] == len(c["input"]),
           lambda c: c["refused"].update(index=len(c["input"]) + 1), "past the end")
-    # The value of a refusal: another, none, and one where there is none.
-    plant("value", valued, lambda c: c["refused"].update(value=c["refused"]["value"] + "x"))
-    plant("value, shorter", lambda c: valued(c) and len(c["refused"]["value"]) > 1,
-          lambda c: c["refused"].update(value=c["refused"]["value"][:-1]))
-    plant("value left out", valued, lambda c: c["refused"].pop("value"))
+    # No case carries the value of a refusal: one that does is a fault of the suite.
     plant("a value where there is none",
-          lambda c: text(c) and reason(c) and not valued(c) and not c.get("options"),
+          lambda c: text(c) and reason(c) and not c.get("options"),
           lambda c: c["refused"].update(value=c["input"] + "x"))
     # The constraint, of a text and of octets.
     other_constraint = lambda c: c["refused"].update(
