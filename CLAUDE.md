@@ -41,8 +41,8 @@ Five rules are the project's:
 - **A change starts from an issue at the hub**, which a commit and a pull request name as
   `Refs ltr8-io/ltr8-unicode-identifier#N` and never close. No issue is opened here, and no pull
   request is taken from outside the project (`CONTRIBUTING.md`).
-- **The version is the project's**, the same in every port. `Cargo.toml` holds `0.0.0` and
-  `publish = false` until the owner agrees one.
+- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds `0.0.0`
+  and `publish = false` until the owner agrees one.
 
 ## Build
 
