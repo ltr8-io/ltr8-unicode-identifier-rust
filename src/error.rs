@@ -1,10 +1,10 @@
 //! The refusals: why a text is no identifier, which length a parser declines, why a profile is
 //! incoherent, and why options make no parser.
 //!
-//! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number, and
-//! never a character of what was refused, so that a program can log either. Two fields hold text,
-//! which a caller reads by name: `value` of [`IdentifierError::Syntax`], and the code point of a
-//! [`Violation`].
+//! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number,
+//! and never a character of what was refused, so that a program can log either. Two fields hold
+//! text, which a caller reads by name: `value` of [`IdentifierParserError::Syntax`], and the code
+//! point of a [`Violation`].
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -218,7 +218,7 @@ impl fmt::Display for Constraint {
 /// and how long it is.
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum IdentifierError {
+pub enum IdentifierParserError {
     /// The text is no identifier of the profile.
     #[non_exhaustive]
     Syntax {
@@ -235,20 +235,23 @@ pub enum IdentifierError {
     Constraint {
         /// Which length.
         constraint: Constraint,
+        /// The figure the length was held to, in code points: `min_length` or `max_length`. It is
+        /// the option's figure, and nothing of the text.
+        bound: Option<usize>,
     },
 }
 
-impl fmt::Display for IdentifierError {
+impl fmt::Display for IdentifierParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IdentifierError::Syntax { rule, index, .. } => {
+            IdentifierParserError::Syntax { rule, index, .. } => {
                 write!(
                     f,
                     "no identifier: {} ({rule}), at byte {index}",
                     rule.words()
                 )
             }
-            IdentifierError::Constraint { constraint } => match constraint {
+            IdentifierParserError::Constraint { constraint, .. } => match constraint {
                 Constraint::MinLength => f.write_str("shorter than min_length, in code points"),
                 Constraint::MaxLength => f.write_str("longer than max_length, in code points"),
             },
@@ -256,10 +259,10 @@ impl fmt::Display for IdentifierError {
     }
 }
 
-impl fmt::Debug for IdentifierError {
+impl fmt::Debug for IdentifierParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IdentifierError::Syntax { rule, index, value } => {
+            IdentifierParserError::Syntax { rule, index, value } => {
                 let mut shown = f.debug_struct("Syntax");
                 shown.field("rule", rule).field("index", index);
                 match value {
@@ -270,15 +273,16 @@ impl fmt::Debug for IdentifierError {
                 };
                 shown.finish()
             }
-            IdentifierError::Constraint { constraint } => f
+            IdentifierParserError::Constraint { constraint, bound } => f
                 .debug_struct("Constraint")
                 .field("constraint", constraint)
+                .field("bound", bound)
                 .finish(),
         }
     }
 }
 
-impl core::error::Error for IdentifierError {}
+impl core::error::Error for IdentifierParserError {}
 
 /// Why options make no parser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

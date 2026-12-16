@@ -229,8 +229,8 @@ Each is easy to break silently; the test that holds it is named.
   `no_refusal_holds_a_character_of_the_text_written_or_escaped`, which refuses at a character
   beyond ASCII, by length and at octets that are no UTF-8, and looks for each character written
   and escaped). The text is in `value` and `Violation::code_point` alone, which the README says. A
-  length refusal names the option and not the limit, since the error has no field for it and none
-  is added.
+  length refusal names the option and carries its figure in `bound`, a count and no part of the
+  text.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too. **A text whose length is known first is made in one allocation of its size, and a text a
   form makes is shrunk to its size before it is kept**: a value, `Syntax.value`, a skeleton and a

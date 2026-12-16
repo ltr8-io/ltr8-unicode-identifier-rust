@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
 use ltr8_unicode_identifier::{
-    Base, BidiClass, Collision, ConfusableScope, Constraint, GeneralCategory, IdentifierError,
-    IdentifierParser, IdentifierParserBuilder, IdentifierProfile, IdentifierProfileBuilder,
+    Base, BidiClass, Collision, ConfusableScope, Constraint, GeneralCategory, IdentifierParser,
+    IdentifierParserBuilder, IdentifierParserError, IdentifierProfile, IdentifierProfileBuilder,
     IncoherentProfile, JoiningType, Normalization, ParseScriptError, ParseVersionError,
     ParserBuildError, RestrictionLevel, Rule, Script, Unicode, UnicodeVersion, Violation,
 };
@@ -36,7 +36,7 @@ fn each_type_is_plain_data() {
     plain::<IdentifierProfile>();
     plain::<IdentifierParser>();
     plain::<IncoherentProfile>();
-    plain::<IdentifierError>();
+    plain::<IdentifierParserError>();
     plain::<Violation>();
     plain::<Collision>();
     copied::<Base>();

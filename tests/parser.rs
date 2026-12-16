@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use ltr8_unicode_identifier::{
-    Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+    Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
     ParserBuildError, Rule,
 };
 
@@ -13,18 +13,18 @@ fn parser() -> IdentifierParser {
         .unwrap()
 }
 
-fn syntax(error: IdentifierError) -> (Rule, usize, Option<String>) {
+fn syntax(error: IdentifierParserError) -> (Rule, usize, Option<String>) {
     match error {
-        IdentifierError::Syntax {
+        IdentifierParserError::Syntax {
             rule, index, value, ..
         } => (rule, index, value),
         other => panic!("{other:?} is no refusal of the syntax"),
     }
 }
 
-fn constraint(error: IdentifierError) -> Constraint {
+fn constraint(error: IdentifierParserError) -> Constraint {
     match error {
-        IdentifierError::Constraint { constraint, .. } => constraint,
+        IdentifierParserError::Constraint { constraint, .. } => constraint,
         other => panic!("{other:?} is no refusal of a length"),
     }
 }

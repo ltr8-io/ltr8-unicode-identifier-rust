@@ -3,7 +3,7 @@
 //! that holds text is `value`, which `Debug` shows only as a length.
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
     ParserBuildError, Rule, Script, UnicodeVersion,
 };
 
@@ -65,10 +65,16 @@ fn a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text() {
         .unwrap();
     let error = short.parse("a").unwrap_err();
     assert_eq!(error.to_string(), "shorter than min_length, in code points");
-    assert_eq!(format!("{error:?}"), "Constraint { constraint: MinLength }");
+    assert_eq!(
+        format!("{error:?}"),
+        "Constraint { constraint: MinLength, bound: Some(2) }"
+    );
     let error = short.parse("abcd").unwrap_err();
     assert_eq!(error.to_string(), "longer than max_length, in code points");
-    assert_eq!(format!("{error:?}"), "Constraint { constraint: MaxLength }");
+    assert_eq!(
+        format!("{error:?}"),
+        "Constraint { constraint: MaxLength, bound: Some(3) }"
+    );
     assert_eq!(Constraint::MinLength.to_string(), "min_length");
 }
 
@@ -168,7 +174,7 @@ fn no_message_holds_a_character_of_the_text() {
         }
     }
     // The value is there for a caller that shows a refusal, and a log of it says how long it is.
-    let IdentifierError::Syntax { value, .. } = folding.parse(&texts[2]).unwrap_err() else {
+    let IdentifierParserError::Syntax { value, .. } = folding.parse(&texts[2]).unwrap_err() else {
         panic!("a syntax error")
     };
     assert!(value.is_some_and(|value| value.starts_with("aA")));

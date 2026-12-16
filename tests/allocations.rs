@@ -11,8 +11,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierError, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel,
-    Script, Unicode, bidi_class, general_category, is_xid_continue, joiner_permitted,
+    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    RestrictionLevel, Script, Unicode, bidi_class, general_category, is_xid_continue,
+    joiner_permitted,
 };
 
 struct Counting;
@@ -231,7 +232,7 @@ fn what_is_kept_holds_no_more_than_its_size() {
     let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
     let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
-    let IdentifierError::Syntax {
+    let IdentifierParserError::Syntax {
         value: Some(value),
         index,
         ..
@@ -261,7 +262,7 @@ fn what_is_kept_holds_no_more_than_its_size() {
     .build()
     .unwrap();
     let (error, _, bytes) = keep(|| big.parse(&long[..1800]).unwrap_err());
-    let IdentifierError::Syntax {
+    let IdentifierParserError::Syntax {
         value: Some(value), ..
     } = error
     else {

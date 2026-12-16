@@ -6,7 +6,7 @@ use alloc::borrow::Cow;
 
 use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
 
-use crate::error::{Constraint, IdentifierError, ParserBuildError, Rule};
+use crate::error::{Constraint, IdentifierParserError, ParserBuildError, Rule};
 use crate::profile::IdentifierProfile;
 
 /// The greatest `max_length` a parser can be made with, in code points: eight times the default.
@@ -122,22 +122,25 @@ impl IdentifierParser {
     ///
     /// # Errors
     ///
-    /// [`IdentifierError::Constraint`] for a length, and [`IdentifierError::Syntax`] for anything
-    /// else. A byte that is part of no UTF-8 character is refused as `NotStartCharacter` at 0 and
-    /// as `NotIdentifierCharacter` after that, at the byte, and the refusal has no value.
+    /// [`IdentifierParserError::Constraint`] for a length, and [`IdentifierParserError::Syntax`]
+    /// for anything else. A byte that is part of no UTF-8 character is refused as
+    /// `NotStartCharacter` at 0 and as `NotIdentifierCharacter` after that, at the byte, and the
+    /// refusal has no value.
     pub fn parse<'a, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'a T,
-    ) -> Result<Cow<'a, str>, IdentifierError> {
+    ) -> Result<Cow<'a, str>, IdentifierParserError> {
         let octets = text.as_ref();
         if is_shorter_than_code_points_bytes(octets, self.min_length) {
-            return Err(IdentifierError::Constraint {
+            return Err(IdentifierParserError::Constraint {
                 constraint: Constraint::MinLength,
+                bound: Some(self.min_length),
             });
         }
         if is_longer_than_code_points_bytes(octets, self.max_length) {
-            return Err(IdentifierError::Constraint {
+            return Err(IdentifierParserError::Constraint {
                 constraint: Constraint::MaxLength,
+                bound: Some(self.max_length),
             });
         }
         let text = match core::str::from_utf8(octets) {
@@ -149,7 +152,7 @@ impl IdentifierParser {
                 } else {
                     Rule::NotIdentifierCharacter
                 };
-                return Err(IdentifierError::Syntax {
+                return Err(IdentifierParserError::Syntax {
                     rule,
                     index,
                     value: None,
@@ -166,7 +169,7 @@ impl IdentifierParser {
         };
         match refusal {
             None => Ok(value),
-            Some((rule, index)) => Err(IdentifierError::Syntax {
+            Some((rule, index)) => Err(IdentifierParserError::Syntax {
                 rule,
                 index,
                 // The value is kept where the form made it, and the index is into it.
