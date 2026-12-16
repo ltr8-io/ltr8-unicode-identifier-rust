@@ -48,6 +48,10 @@ pub struct Suite {
     pub cases: Vec<Case>,
     /// The capabilities the README lists, each with the number of cases it says mark it.
     pub capabilities: BTreeMap<String, usize>,
+    /// The rows of the README's `## The limits`: the refusal, what it reads, and its bound.
+    pub limits: Vec<(String, String, i64)>,
+    /// The rows of its table of `max_length` ceilings: what it is of, the default and the ceiling.
+    pub ceilings: Vec<(String, usize, usize)>,
     /// What breaks the contract, each with its file.
     pub faults: Vec<String>,
 }
@@ -103,6 +107,8 @@ pub fn read(directory: &Path) -> Suite {
         files: 0,
         cases: Vec::new(),
         capabilities: capabilities(&contract),
+        limits: limits(&contract),
+        ceilings: ceilings(&contract),
         faults: Vec::new(),
     };
     let mut ids = BTreeSet::new();
@@ -265,6 +271,64 @@ fn capabilities(contract: &str) -> BTreeMap<String, usize> {
         }
     }
     found
+}
+
+/// The cells of the rows of the tables under `## The limits`, each row's cells trimmed, with the
+/// empty cell on either side of its bars left out.
+fn limit_rows(contract: &str) -> Vec<Vec<String>> {
+    let mut lines = contract.lines().skip_while(|line| *line != "## The limits");
+    lines.next();
+    lines
+        .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with('|'))
+        .map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            cells[1..cells.len() - 1]
+                .iter()
+                .map(|cell| (*cell).to_owned())
+                .collect()
+        })
+        .collect()
+}
+
+fn unquoted(cell: &str) -> Option<String> {
+    cell.strip_prefix('`')
+        .and_then(|cell| cell.strip_suffix('`'))
+        .map(str::to_owned)
+}
+
+fn number(cell: &str) -> Option<i64> {
+    cell.replace(',', "").parse().ok()
+}
+
+/// The README's list of limits: the rows of four cells whose first is a name in backquotes.
+fn limits(contract: &str) -> Vec<(String, String, i64)> {
+    limit_rows(contract)
+        .into_iter()
+        .filter(|cells| cells.len() == 4)
+        .filter_map(|cells| {
+            Some((
+                unquoted(&cells[0])?,
+                unquoted(&cells[1])?,
+                number(&cells[3])?,
+            ))
+        })
+        .collect()
+}
+
+/// The README's table of ceilings: what it is of in backquotes, a default and a ceiling.
+fn ceilings(contract: &str) -> Vec<(String, usize, usize)> {
+    limit_rows(contract)
+        .into_iter()
+        .filter(|cells| cells.len() == 3)
+        .filter_map(|cells| {
+            Some((
+                unquoted(&cells[0])?,
+                usize::try_from(number(&cells[1])?).ok()?,
+                usize::try_from(number(&cells[2])?).ok()?,
+            ))
+        })
+        .collect()
 }
 
 fn read_refusal(refused: Value) -> Result<Answer, String> {

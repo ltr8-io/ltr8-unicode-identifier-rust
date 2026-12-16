@@ -6,10 +6,10 @@
 //!
 //! # What may grow
 //!
-//! The enums of rules, constraints, forms, bases, levels and versions are `#[non_exhaustive]`, and
-//! so are the structs and the variants of the errors: a `match` outside the crate has an arm for
-//! what a later version adds, and a value is made by the library and not by a literal. Each of
-//! these does not compile:
+//! The enums of rules, constraints, limits, forms, bases, levels and versions are
+//! `#[non_exhaustive]`, and so are the structs and the variants of the errors: a `match` outside
+//! the crate has an arm for what a later version adds, and a value is made by the library and not
+//! by a literal. Each of these does not compile:
 //!
 //! ```
 //! use ltr8_unicode_identifier::Rule;
@@ -95,6 +95,63 @@
 //!     match constraint {
 //!         Constraint::MinLength => 0,
 //!         Constraint::MaxLength => 1,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::Limit;
+//! fn name(limit: Limit) -> u8 {
+//!     match limit {
+//!         Limit::InputLength => 0,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Limit;
+//! fn name(limit: Limit) -> u8 {
+//!     match limit {
+//!         Limit::InputLength => 0,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
+//! fn f(error: IdentifierParserError) -> Option<(Limit, i64, usize)> {
+//!     match error {
+//!         IdentifierParserError::Limit { limit, bound, index, .. } => Some((limit, bound, index)),
+//!         _ => None,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0639
+//! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
+//! let _ = IdentifierParserError::Limit { limit: Limit::InputLength, bound: 8192, index: 0 };
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::IdentifierParserError;
+//! fn kind(error: IdentifierParserError) -> u8 {
+//!     match error {
+//!         IdentifierParserError::Syntax { .. } => 0,
+//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Limit { .. } => 2,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::IdentifierParserError;
+//! fn kind(error: IdentifierParserError) -> u8 {
+//!     match error {
+//!         IdentifierParserError::Syntax { .. } => 0,
+//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Limit { .. } => 2,
 //!     }
 //! }
 //! ```
@@ -258,8 +315,8 @@ mod tables;
 mod unicode;
 
 pub use error::{
-    Constraint, IdentifierParserError, IncoherentProfile, ParseScriptError, ParseVersionError,
-    ParserBuildError, Rule, Violation,
+    Constraint, IdentifierParserError, IncoherentProfile, Limit, ParseScriptError,
+    ParseVersionError, ParserBuildError, Rule, Violation,
 };
 pub use joiner::joiner_permitted;
 pub use normalization::Normalization;

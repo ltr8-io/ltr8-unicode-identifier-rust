@@ -150,22 +150,31 @@ permanent. The steps are not written yet.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes, but the 39 of `lone_surrogates`**, which the port
-  declares it lacks: no `str` of Rust's holds a lone surrogate. The 257 of `octets` run, since a
+- **Every case of the hub's suite runs and passes, but the 42 of `lone_surrogates`**, which the port
+  declares it lacks: no `str` of Rust's holds a lone surrogate. The 266 of `octets` run, since a
   read takes bytes that are no UTF-8, and the 107 of `joiners` run, since the host has the joiners.
-  The counts are asserted by family and in all (14 files, 1,810 cases, 1,771 run), and so is the
-  README's table of capabilities. The 6 cases that state a length below 0 run as refusals of the
-  options, since a `usize` cannot hold one (`the_port_answers_every_case`). A case of an option that
-  the reader does not know fails (`a_case_of_an_option_not_known_fails`), a wrong answer of each
-  member is found (`a_wrong_answer_fails`, `scripts/test-planted.sh`), an index past the end of its
-  text is a fault of the suite (`an_index_past_the_end_of_its_text_is_a_fault`), an unknown member
-  of an answer is one (`an_unknown_member_of_an_answer_fails`), a suite not fetched fails
+  The counts are asserted by family and in all (15 files, 1,859 cases, 1,817 run), and so is the
+  README's table of capabilities. The README's `## The limits` lists exactly `INPUT_LENGTH`, of
+  `identifier`, at 8,192, and one ceiling of `max_length`, 2,048 over a default of 256; each limit
+  it lists is a `Limit` of this port, and the 25 cases of `INPUT_LENGTH`, 23 of which run, are
+  refused as that limit with its figure and the index in bytes. The 6 cases that state a length
+  below 0 run as refusals of the options, since a `usize` cannot hold one
+  (`the_port_answers_every_case`). A case of an option that the reader does not know fails
+  (`a_case_of_an_option_not_known_fails`), a wrong answer of each member is found
+  (`a_wrong_answer_fails`, `scripts/test-planted.sh`), an index past the end of its text is a fault
+  of the suite (`an_index_past_the_end_of_its_text_is_a_fault`), an unknown member of an answer is
+  one (`an_unknown_member_of_an_answer_fails`), a suite not fetched fails
   (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by name
   (`a_suite_of_another_version_is_refused_by_name`).
-- **The length is judged first, in code points**, 256 by default and 2,048 at the upper bound, at
-  each size and one more, for characters of one to four octets and for the maximal subparts of
-  octets that are no UTF-8, each of which is one, and so is a minimum
-  (`the_lengths_are_of_code_points_and_judged_first`).
+- **`min_length` and `max_length` count the value, in code points**, 256 by default and 2,048 at the
+  upper bound, at each size and one more, for characters of one to four octets, for a text whose
+  form makes the value shorter or longer, and for a value that the form empties
+  (`the_lengths_are_of_code_points_and_judged_on_the_value`). **A text over 8,192 code points,
+  counted before the form, is a limit**, judged before everything else, whatever `max_length` is,
+  at the index in bytes of the 8,193rd code point, and each maximal subpart of octets that are no
+  UTF-8 counts one there
+  (`a_text_over_the_input_ceiling_is_a_limit_judged_first`, `tests/cost.rs`). The order is the
+  ceiling, a byte that is no UTF-8, the form, `min_length`, `max_length`, then the profile.
   Options that make no parser are refused in the order of the contract
   (`the_options_that_make_no_parser`).
 - **A byte that is no UTF-8 is refused at the first that no character holds**, as
@@ -226,11 +235,11 @@ Each is easy to break silently; the test that holds it is named.
   (`a_refusal_of_text_says_the_rule_and_the_index`,
   `a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text`,
   `no_message_holds_a_character_of_the_text`,
-  `no_refusal_holds_a_character_of_the_text_written_or_escaped`, which refuses at a character
-  beyond ASCII, by length and at octets that are no UTF-8, and looks for each character written
-  and escaped). The text is in `value` and `Violation::code_point` alone, which the README says. A
-  length refusal names the option and carries its figure in `bound`, a count and no part of the
-  text.
+  `no_refusal_holds_a_character_of_the_text_written_or_escaped`, which refuses at a character beyond
+  ASCII, by length, over the ceiling and at octets that are no UTF-8, and looks for each character
+  written and escaped). The text is in `value` and `Violation::code_point` alone, which the README
+  says. A length refusal names the option and carries its figure in `bound`, and a limit refusal its
+  figure and its index, each a count and no part of the text.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too. **A text whose length is known first is made in one allocation of its size, and a text a
   form makes is shrunk to its size before it is kept**: a value, `Syntax.value`, a skeleton and a

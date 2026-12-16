@@ -58,7 +58,11 @@ def answers(loaded, tools):
     octets = lambda c: "octets" in c
     accepted = lambda c: "accepted" in c
     refusal = lambda c: isinstance(c.get("refused"), dict)
-    reason = lambda c: refusal(c) and "reason" in c["refused"]
+    # A reason of syntax, and one of a limit: INPUT_LENGTH has no value and its index is not a
+    # place that a rule refuses at.
+    reason = lambda c: (refusal(c) and "reason" in c["refused"]
+                        and c["refused"]["reason"] != "INPUT_LENGTH")
+    limit = lambda c: refusal(c) and c["refused"].get("reason") == "INPUT_LENGTH"
     valued = lambda c: reason(c) and "value" in c["refused"]
     constraint = lambda c: refusal(c) and "constraint" in c["refused"]
     is_options = lambda c: refusal(c) and c["refused"].get("options") is True
@@ -96,6 +100,22 @@ def answers(loaded, tools):
           lambda c: c.update(refused={"reason": "EMPTY", "index": 0}))
     plant("octets refused said to be accepted", lambda c: octets(c) and reason(c),
           lambda c: (c.pop("refused"), c.update(accepted="a")))
+    plant("a limit said to be accepted", lambda c: text(c) and limit(c),
+          lambda c: (c.pop("refused"), c.update(accepted="a")))
+    plant("a limit said to be a constraint", lambda c: text(c) and limit(c),
+          lambda c: c.update(refused={"constraint": "max_length"}))
+    plant("a limit said to be a rule of syntax", lambda c: text(c) and limit(c),
+          lambda c: c["refused"].update(reason="NOT_START_CHARACTER", index=0))
+    plant("a limit of octets said to be a rule of syntax", lambda c: octets(c) and limit(c),
+          lambda c: c["refused"].update(reason="NOT_IDENTIFIER_CHARACTER"))
+    plant("the limit of a text, one index on", lambda c: text(c) and limit(c),
+          lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
+    plant("the limit of a text, one index before", lambda c: text(c) and limit(c),
+          lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
+    plant("the limit of octets, one index on", lambda c: octets(c) and limit(c),
+          lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
+    plant("the limit of octets, one index before", lambda c: octets(c) and limit(c),
+          lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
     # The reason, of a text, of a text with a value, and of octets.
     def other(case):
         now = case["refused"]["reason"]
@@ -134,7 +154,6 @@ def answers(loaded, tools):
         constraint="min_length" if c["refused"]["constraint"] == "max_length" else "max_length")
     plant("constraint max", lambda c: text(c) and constraint(c) and c["refused"]["constraint"] == "max_length", other_constraint)
     plant("constraint min", lambda c: text(c) and constraint(c) and c["refused"]["constraint"] == "min_length", other_constraint)
-    plant("constraint of octets", lambda c: octets(c) and constraint(c), other_constraint)
     # The options: that make no parser, said to make one, and the reverse.
     plant("options said to make a parser", is_options,
           lambda c: (c.pop("refused"), c.update(input="a", accepted="a")))

@@ -5,6 +5,16 @@ in every port; its patch is this port's own.
 
 ## Unreleased
 
+Refs ltr8-io/ltr8-unicode-identifier#30, #62: `min_length` and `max_length` count the value after
+its normalization form, and not the text. A text over 8,192 code points, counted before the form, is
+refused as a limit, which no option moves: `IdentifierParserError::Limit { limit, bound, index }`,
+with `limit` the new `Limit::InputLength` (`INPUT_LENGTH`), `bound` 8,192 and `index` the byte
+where the 8,193rd code point starts. A parser judges the input ceiling, then a byte that is no
+UTF-8, then the form, then `min_length` and `max_length` on the value, then the profile. A text
+whose form is shorter than its length is read under a `max_length` that the text passes, as `e` and
+U+0301 are one code point in NFC. The enum stays `#[non_exhaustive]`, and a `match` on it keeps an
+arm for the new kind.
+
 Refs ltr8-io/ltr8-unicode-identifier#62: the enum of a refusal is `IdentifierParserError`, the base
 of a parse's two kinds, `Syntax` and `Constraint`, and was `IdentifierError`. It stays
 `#[non_exhaustive]`. `Constraint` carries `bound: Option<usize>`, the figure the length was held to.
