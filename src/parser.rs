@@ -11,6 +11,8 @@ use ltr8_unicode_units::{
 
 use crate::error::{Constraint, IdentifierParserError, Limit, ParserBuildError, Rule};
 use crate::profile::IdentifierProfile;
+use crate::properties::{general_category, is_default_ignorable};
+use crate::tables::GeneralCategory;
 
 /// The greatest `max_length` a parser can be made with, in code points: eight times the default.
 const UPPER_BOUND: usize = 2048;
@@ -18,6 +20,10 @@ const UPPER_BOUND: usize = 2048;
 /// The input ceiling, in code points of the text as it is given, before its form: no option sets
 /// or moves it, and it is no multiple of `max_length`.
 const INPUT_CEILING: usize = 8192;
+
+/// The most marks in a row that a text may hold, counted as it is written. UAX #15's Stream-Safe
+/// Text Format has the same figure, and it bounds what the form's reordering costs.
+const MARKS_IN_A_ROW: usize = 30;
 
 /// The `max_length` of a parser that has none set.
 const DEFAULT_MAX_LENGTH: usize = 256;
@@ -78,9 +84,11 @@ impl IdentifierParserBuilder {
 ///    ltr8-unicode-units reads no octet of a text that its size settles, and no more of another
 ///    than the count needs.
 /// 2. A byte that is part of no UTF-8 character, the first of them.
-/// 3. The text is put in the profile's form, once. Nothing is refused here.
-/// 4. The value's length in code points against `min_length`, then against `max_length`.
-/// 5. The value is judged as [`IdentifierProfile::violation`] judges a text, from the left.
+/// 3. More than 30 marks in a row, counted in the text as it is written. It is a [`Limit`] too, no
+///    option moves it and no form, and it holds under `None` and `AsciiCasefold` as under the rest.
+/// 4. The text is put in the profile's form, once. Nothing is refused here.
+/// 5. The value's length in code points against `min_length`, then against `max_length`.
+/// 6. The value is judged as [`IdentifierProfile::violation`] judges a text, from the left.
 ///
 /// A text that reads is not always an identifier as it stands: `violation` refuses `É` in two code
 /// points under a profile in NFC, and a parser of that profile reads it. A caller that compares or
@@ -131,7 +139,8 @@ impl IdentifierParser {
     ///
     /// # Errors
     ///
-    /// [`IdentifierParserError::Limit`] for a text over the input ceiling,
+    /// [`IdentifierParserError::Limit`] for a text over the input ceiling or with more than 30 marks
+    /// in a row,
     /// [`IdentifierParserError::Constraint`] for the value's length, and
     /// [`IdentifierParserError::Syntax`] for anything else. A byte that is part of no UTF-8
     /// character is refused as `NotStartCharacter` at 0 and as `NotIdentifierCharacter` after
@@ -165,6 +174,13 @@ impl IdentifierParser {
                 });
             }
         };
+        if let Some(index) = run_of_marks_over_the_limit(text) {
+            return Err(IdentifierParserError::Limit {
+                limit: Limit::MarksInARow,
+                bound: MARKS_IN_A_ROW as i64,
+                index,
+            });
+        }
         let value = self.profile.normalization().apply(text);
         if is_shorter_than_code_points(&value, self.min_length) {
             return Err(IdentifierParserError::Constraint {
@@ -198,4 +214,41 @@ impl IdentifierParser {
             }),
         }
     }
+}
+
+/// Whether a code point is a mark for the limit: `Mn`, `Mc` or `Me`, and U+FF9E and U+FF9F, which
+/// are letters by category and which NFKC makes the marks U+3099 and U+309A.
+fn is_mark(c: char) -> bool {
+    matches!(c, '\u{FF9E}' | '\u{FF9F}')
+        || matches!(
+            general_category(c),
+            GeneralCategory::NonspacingMark
+                | GeneralCategory::SpacingMark
+                | GeneralCategory::EnclosingMark
+        )
+}
+
+/// The byte where the first mark starts of the first run of more than 30 marks, where the text has
+/// one. A default ignorable that is no mark neither counts nor ends a run, since a form that removes
+/// it would join the runs on either side. Any other character ends it. One pass, and the count is
+/// of the text as written.
+fn run_of_marks_over_the_limit(text: &str) -> Option<usize> {
+    let (mut run, mut first) = (0, 0);
+    for (index, c) in text.char_indices() {
+        // Nothing below U+00AD is a mark or a default ignorable: skip the lookups for most text.
+        if c < '\u{AD}' {
+            run = 0;
+        } else if is_mark(c) {
+            if run == 0 {
+                first = index;
+            }
+            run += 1;
+            if run > MARKS_IN_A_ROW {
+                return Some(first);
+            }
+        } else if !is_default_ignorable(c) {
+            run = 0;
+        }
+    }
+    None
 }

@@ -352,8 +352,9 @@ fn main() {
     }
 
     // The dearest parse that is read: a text of 8,192 code points, the input ceiling, under each
-    // form. The slowest found is one letter and 8,191 marks in descending runs of their combining
-    // classes, which the crate sorts in n log n.
+    // form, in which no run holds more than 30 marks. The slowest found is U+1F82 and 30 of
+    // U+0344, over and over: each group is 63 non-starters in a row in the form, which the crate
+    // sorts. The texts of one letter and 8,191 marks are refused for their run, and are timed so.
     println!(
         "\n{:<54} {:>10} {:>14}",
         "parse at the input ceiling, best of 200", "text", "time of a call"
@@ -369,17 +370,35 @@ fn main() {
         assert_eq!(text.chars().count(), length);
         text
     };
-    let ceiling: [(String, String); 5] = [
+    let groups = |group: &str, length: usize| {
+        let mut text = group.repeat(length / group.chars().count() + 1);
+        text.truncate(
+            text.char_indices()
+                .nth(length)
+                .map_or(text.len(), |(index, _)| index),
+        );
+        assert_eq!(text.chars().count(), length);
+        text
+    };
+    let ceiling: [(String, String); 7] = [
         (
-            "a letter and marks of 24 classes, highest down".into(),
+            "U+1F82 and 30 of U+0344, repeated".into(),
+            groups(&format!("\u{1f82}{}", "\u{344}".repeat(30)), 8192),
+        ),
+        (
+            "a letter and 30 of U+0301 and U+0316 alternating, repeated".into(),
+            groups(&format!("x{}", "\u{301}\u{316}".repeat(15)), 8192),
+        ),
+        (
+            "a letter and marks of 24 classes, refused".into(),
             descending(24, 8192),
         ),
         (
-            "a letter and marks of two classes, highest down".into(),
+            "a letter and marks of two classes, refused".into(),
             descending(2, 8192),
         ),
         (
-            "a letter and marks of two classes that alternate".into(),
+            "a letter and marks of two classes that alternate, refused".into(),
             format!("x{}", "\u{301}\u{316}".repeat(4095) + "\u{301}"),
         ),
         ("U+FDFA, 8,192 times".into(), "\u{fdfa}".repeat(8192)),

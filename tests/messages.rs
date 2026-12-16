@@ -95,6 +95,29 @@ fn a_limit_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text
     assert_eq!(format!("{:>14}", Limit::InputLength), "  INPUT_LENGTH");
 }
 
+#[test]
+fn the_limit_on_marks_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text() {
+    let text = format!("{SECRET}{}", "\u{301}".repeat(31));
+    let error = parser().parse(&text).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "more than 30 marks in a row (MARKS_IN_A_ROW), the run's first at byte {}",
+            SECRET.len()
+        )
+    );
+    assert_eq!(
+        format!("{error:?}"),
+        format!(
+            "Limit {{ limit: MarksInARow, bound: 30, index: {} }}",
+            SECRET.len()
+        )
+    );
+    assert_eq!(Limit::MarksInARow.name(), "MARKS_IN_A_ROW");
+    assert_eq!(Limit::MarksInARow.to_string(), "MARKS_IN_A_ROW");
+    assert_eq!(format!("{:>16}", Limit::MarksInARow), "  MARKS_IN_A_ROW");
+}
+
 /// Every path that refuses holds nothing of the text, written as it is or escaped: a text refused
 /// at a character beyond ASCII, by its length, and octets that are no UTF-8, each under a
 /// profile that makes the character something else, and one that does not.
@@ -132,6 +155,11 @@ fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
         for text in octets {
             refusals.extend(parser.parse(text).err());
         }
+        refusals.extend(
+            parser
+                .parse(&format!("\u{ff21}{}", "\u{301}".repeat(31)))
+                .err(),
+        );
         // A text over the input ceiling is a limit, which holds the figure and an index.
         refusals.extend(parser.parse(&format!("{}1", "\u{ff21}".repeat(8192))).err());
     }

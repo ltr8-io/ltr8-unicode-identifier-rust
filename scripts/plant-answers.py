@@ -58,11 +58,13 @@ def answers(loaded, tools):
     octets = lambda c: "octets" in c
     accepted = lambda c: "accepted" in c
     refusal = lambda c: isinstance(c.get("refused"), dict)
-    # A reason of syntax, and one of a limit: INPUT_LENGTH has no value and its index is not a
-    # place that a rule refuses at.
+    # A reason of syntax, and one of a limit: a limit has no value and its index is not a place
+    # that a rule refuses at.
+    limits = ("INPUT_LENGTH", "MARKS_IN_A_ROW")
     reason = lambda c: (refusal(c) and "reason" in c["refused"]
-                        and c["refused"]["reason"] != "INPUT_LENGTH")
+                        and c["refused"]["reason"] not in limits)
     limit = lambda c: refusal(c) and c["refused"].get("reason") == "INPUT_LENGTH"
+    marks = lambda c: refusal(c) and c["refused"].get("reason") == "MARKS_IN_A_ROW"
     valued = lambda c: reason(c) and "value" in c["refused"]
     constraint = lambda c: refusal(c) and "constraint" in c["refused"]
     is_options = lambda c: refusal(c) and c["refused"].get("options") is True
@@ -116,6 +118,26 @@ def answers(loaded, tools):
           lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
     plant("the limit of octets, one index before", lambda c: octets(c) and limit(c),
           lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
+    # The limit on marks in a row, which is a limit of its own and no rule of syntax.
+    plant("marks in a row said to be accepted", lambda c: text(c) and marks(c),
+          lambda c: (c.pop("refused"), c.update(accepted="a")))
+    plant("marks in a row said to be a constraint", lambda c: text(c) and marks(c),
+          lambda c: c.update(refused={"constraint": "max_length"}))
+    plant("marks in a row said to be a rule of syntax", lambda c: text(c) and marks(c),
+          lambda c: c["refused"].update(reason="NOT_START_CHARACTER"))
+    plant("marks in a row said to be the input ceiling", lambda c: text(c) and marks(c),
+          lambda c: c["refused"].update(reason="INPUT_LENGTH"))
+    plant("marks in a row, one index on", lambda c: text(c) and marks(c),
+          lambda c: c["refused"].update(index=c["refused"]["index"] + 1))
+    plant("marks in a row, one index before", lambda c: text(c) and marks(c) and c["refused"]["index"] > 0,
+          lambda c: c["refused"].update(index=c["refused"]["index"] - 1))
+    plant("marks in a row, an index of bytes where a code point is meant",
+          lambda c: text(c) and marks(c) and len(c["input"][: c["refused"]["index"]].encode("utf-8")) != c["refused"]["index"],
+          lambda c: c["refused"].update(index=len(c["input"][: c["refused"]["index"]].encode("utf-8"))))
+    plant("an input ceiling said to be marks in a row", lambda c: text(c) and limit(c),
+          lambda c: c["refused"].update(reason="MARKS_IN_A_ROW"))
+    plant("a read said to be refused for its marks", lambda c: text(c) and plain(c) and accepted(c),
+          lambda c: (c.pop("accepted"), c.update(refused={"reason": "MARKS_IN_A_ROW", "index": 0})))
     # The reason, of a text, of a text with a value, and of octets.
     def other(case):
         now = case["refused"]["reason"]

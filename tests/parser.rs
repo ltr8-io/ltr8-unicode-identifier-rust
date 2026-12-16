@@ -312,6 +312,137 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
     );
 }
 
+/// `docs/parser.md` and `docs/answers.md`: more than 30 marks in a row, counted in the text as it
+/// is written, is a limit of its own, judged after the ceiling and octets that are no UTF-8 and
+/// before the form, under every form.
+#[test]
+fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
+    let forms = [
+        Normalization::None,
+        Normalization::Nfc,
+        Normalization::Nfd,
+        Normalization::Nfkc,
+        Normalization::Nfkd,
+        Normalization::NfkcCasefold,
+        Normalization::AsciiCasefold,
+    ];
+    let make = |form: Normalization| {
+        IdentifierParser::builder(
+            IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap(),
+        )
+        .max_length(2048)
+        .build()
+        .unwrap()
+    };
+    for form in forms {
+        let parser = make(form);
+        let refused = |text: &str| limit(parser.parse(text).unwrap_err());
+        let marks = |count: usize| format!("q{}", "\u{301}".repeat(count));
+        // 30 are read, and 31 are refused at the first of them, in bytes.
+        assert!(parser.parse(&marks(30)).is_ok(), "{form:?}");
+        assert_eq!(refused(&marks(31)), (Limit::MarksInARow, 30, 1), "{form:?}");
+        assert_eq!(
+            refused(&format!("\u{e9}b{}", "\u{903}".repeat(31))),
+            (Limit::MarksInARow, 30, 3),
+            "{form:?}"
+        );
+        // The kinds: Mn, Mc, Me, and the two half-width marks, which are letters by category.
+        for mark in ["\u{301}", "\u{903}", "\u{20dd}", "\u{ff9e}", "\u{ff9f}"] {
+            assert_eq!(
+                refused(&format!("q{}", mark.repeat(31))),
+                (Limit::MarksInARow, 30, 1),
+                "{form:?} {mark:?}"
+            );
+        }
+        // Marks of several kinds are one run.
+        assert_eq!(
+            refused(&format!(
+                "q{}{}{}",
+                "\u{301}".repeat(10),
+                "\u{903}".repeat(10),
+                "\u{ff9e}".repeat(11)
+            )),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+        // A starter ends a run, and so does a letter that is no mark.
+        let two = format!("{}q{}", marks(30), "\u{301}".repeat(30));
+        assert!(parser.parse(&two).is_ok(), "{form:?}");
+        // A default ignorable that is no mark neither counts nor ends a run.
+        assert_eq!(
+            refused(&format!(
+                "q{}\u{200c}{}",
+                "\u{301}".repeat(15),
+                "\u{301}".repeat(16)
+            )),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+        assert_eq!(
+            refused(&format!(
+                "q{}\u{ad}\u{2060}{}",
+                "\u{301}".repeat(15),
+                "\u{301}".repeat(16)
+            )),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+        // One that is a mark, U+034F and U+FE0F, counts.
+        assert_eq!(
+            refused(&format!("q{}", "\u{34f}".repeat(31))),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+        assert_eq!(
+            refused(&format!("q{}{}", "\u{301}".repeat(30), "\u{fe0f}")),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+        // The count is of the text as written: 30 of U+0344, which are 60 non-starters in NFD, are
+        // read, and a form that removes marks does not shorten a run.
+        assert!(
+            parser.parse(&format!("q{}", "\u{344}".repeat(30))).is_ok(),
+            "{form:?}"
+        );
+        // The ceiling is first, and a byte that is no UTF-8 is before the marks.
+        assert_eq!(
+            refused(&format!("q{}", "\u{301}".repeat(8192))),
+            (Limit::InputLength, 8192, 1 + 8191 * 2),
+            "{form:?}"
+        );
+        let mut octets = marks(31).into_bytes();
+        octets.push(0xFF);
+        assert_eq!(
+            syntax(parser.parse(&octets).unwrap_err()),
+            (Rule::NotIdentifierCharacter, octets.len() - 1, None),
+            "{form:?}"
+        );
+        // The marks are before the length of the value and the profile.
+        let strict = IdentifierParser::builder(
+            IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap(),
+        )
+        .min_length(2000)
+        .max_length(2000)
+        .build()
+        .unwrap();
+        assert_eq!(
+            limit(
+                strict
+                    .parse(&format!("1{}", "\u{301}".repeat(31)))
+                    .unwrap_err()
+            ),
+            (Limit::MarksInARow, 30, 1),
+            "{form:?}"
+        );
+    }
+}
+
 #[test]
 fn the_options_that_make_no_parser() {
     let make = |min: Option<usize>, max: Option<usize>| {
