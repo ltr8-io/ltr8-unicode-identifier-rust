@@ -19,6 +19,9 @@ use suite::{Answer, Asked, Case};
 /// The input ceiling, in code points.
 const INPUT_CEILING: i64 = 8192;
 
+/// The most marks in a row, in the text as written.
+const MARKS_IN_A_ROW: i64 = 30;
+
 /// What a read answers, in the suite's terms. An index is of bytes.
 #[derive(Debug, PartialEq)]
 enum Said {
@@ -30,15 +33,16 @@ enum Said {
 }
 
 /// The cases of each family at the commit that the suite is pinned to.
-const FAMILIES: [(&str, usize); 15] = [
+const FAMILIES: [(&str, usize); 16] = [
     ("choice-ceiling", 38),
     ("choice-lengths", 101),
+    ("choice-marks-in-a-row", 234),
     ("choice-octets", 257),
     ("choice-surrogates", 39),
     ("first-fault", 27),
     ("forms", 238),
     ("joiners", 107),
-    ("long-runs", 88),
+    ("long-runs", 98),
     ("no-joiners", 11),
     ("options", 108),
     ("profiles", 160),
@@ -50,11 +54,11 @@ const FAMILIES: [(&str, usize); 15] = [
 
 /// What the port declares it lacks, and the cases that each marks: its strings hold no lone
 /// surrogate. The capabilities `octets` and `joiners` are not lacked, and are run.
-const DECLARED: [(&str, usize); 1] = [("lone_surrogates", 42)];
+const DECLARED: [(&str, usize); 1] = [("lone_surrogates", 55)];
 
 /// The capabilities that the README lists, and the number of cases that mark each.
 const CAPABILITIES: [(&str, usize); 3] =
-    [("joiners", 107), ("lone_surrogates", 42), ("octets", 266)];
+    [("joiners", 110), ("lone_surrogates", 55), ("octets", 296)];
 
 /// The capabilities that a case's content marks.
 fn marks(case: &Case) -> Vec<&'static str> {
@@ -65,7 +69,12 @@ fn marks(case: &Case) -> Vec<&'static str> {
     if case.lone_surrogates {
         marked.push("lone_surrogates");
     }
-    if let Asked::Text(text) = &case.asked {
+    let joiner = match &case.asked {
+        Asked::Text(text) => text.contains(['\u{200C}', '\u{200D}']),
+        Asked::LoneSurrogates(points) => points.iter().any(|p| [0x200C, 0x200D].contains(p)),
+        _ => false,
+    };
+    if joiner {
         let option = |name: &str, default: &str| {
             case.options
                 .get(name)
@@ -75,10 +84,7 @@ fn marks(case: &Case) -> Vec<&'static str> {
         };
         let continues = option("continue_base", "XID");
         let form = option("normalization", "NFC");
-        if text.contains(['\u{200C}', '\u{200D}'])
-            && (continues == "XID" || continues == "ID")
-            && form != "NFKC_CASEFOLD"
-        {
+        if (continues == "XID" || continues == "ID") && form != "NFKC_CASEFOLD" {
             marked.push("joiners");
         }
     }
@@ -170,7 +176,7 @@ fn the_port_answers_every_case() {
     assert_eq!(families, BTreeMap::from(FAMILIES));
     assert_eq!(
         (suite.files, suite.cases.len(), run.ran, skips),
-        (15, 1859, 1817, 42)
+        (16, 2103, 2048, 55)
     );
     assert_eq!(
         run.options_refused, 108,
@@ -191,22 +197,31 @@ fn the_port_answers_every_case() {
     assert_eq!(table, BTreeMap::from(CAPABILITIES));
     assert_eq!(run.skipped, BTreeMap::from(DECLARED), "each skip is marked");
     assert_eq!(
-        run.marked["octets"], 266,
+        run.marked["octets"], 296,
         "the cases of octets are run, and none is skipped"
     );
     assert_eq!(
-        run.marked["joiners"], 107,
-        "the host has the joiners as XID_Continue, and runs them"
+        run.marked["joiners"], 110,
+        "the host has the joiners as XID_Continue: 109 of the 110 are run, and one is skipped for \
+         a lone surrogate"
     );
-    // The README lists exactly one limit, the input ceiling, and the ceiling of one `max_length`.
+    // The README lists exactly two limits, the input ceiling and the marks in a row, and the
+    // ceiling of one `max_length`.
     assert_eq!(
         suite.limits,
-        [(
-            "INPUT_LENGTH".to_owned(),
-            "identifier".to_owned(),
-            INPUT_CEILING
-        )],
-        "the hub lists one limit, and this port maps it to its kind"
+        [
+            (
+                "INPUT_LENGTH".to_owned(),
+                "identifier".to_owned(),
+                INPUT_CEILING
+            ),
+            (
+                "MARKS_IN_A_ROW".to_owned(),
+                "identifier".to_owned(),
+                MARKS_IN_A_ROW
+            )
+        ],
+        "the hub lists two limits, each with its figure, and this port maps each to its kind"
     );
     assert_eq!(
         suite.ceilings,
@@ -221,8 +236,9 @@ fn the_port_answers_every_case() {
         "every limit the hub lists is a kind of this port's refusals"
     );
     assert_eq!(
-        run.limits, 23,
-        "the cases refused for the limit are 25, of which two hold a lone surrogate and are skipped"
+        run.limits, 135,
+        "the cases refused for a limit that are run: 30 of INPUT_LENGTH and 105 of MARKS_IN_A_ROW; \
+         two of INPUT_LENGTH hold a lone surrogate"
     );
     assert_eq!(
         run.below_zero, 6,
@@ -737,7 +753,7 @@ fn judge(case: &Case) -> Result<(), String> {
                     Asked::Text(text) => byte_index(text, *index)?,
                     _ => return Err("a case that asks nothing refuses a limit".into()),
                 };
-                Said::Limit(limit.name(), INPUT_CEILING, index)
+                Said::Limit(limit.name(), figure_of(limit), index)
             } else {
                 let name = reason_named(name)?;
                 let index = match (&case.asked, &value) {
@@ -768,9 +784,18 @@ fn judge(case: &Case) -> Result<(), String> {
 
 /// The limit that a reason of the contract's table names, if it names one.
 fn limit_named(name: &str) -> Option<Limit> {
-    [Limit::InputLength]
+    [Limit::InputLength, Limit::MarksInARow]
         .into_iter()
         .find(|limit| limit.name() == name)
+}
+
+/// The figure that a limit carries.
+fn figure_of(limit: Limit) -> i64 {
+    match limit {
+        Limit::InputLength => INPUT_CEILING,
+        Limit::MarksInARow => MARKS_IN_A_ROW,
+        other => panic!("a limit that this reader holds no figure of: {other:?}"),
+    }
 }
 
 /// The name of a reason of the contract's table, as the library spells it.

@@ -27,8 +27,8 @@ pub enum Asked {
     Text(String),
     /// Octets, which may be no UTF-8.
     Octets(Vec<u8>),
-    /// A text that holds a lone surrogate, which no text of Rust's does.
-    LoneSurrogates,
+    /// A text that holds a lone surrogate, which no text of Rust's does: its code points.
+    LoneSurrogates(Vec<u64>),
     /// Nothing but to make the parser.
     Options,
 }
@@ -196,7 +196,7 @@ fn read_case(family: &str, case: Value) -> Result<Case, String> {
         (None, Some(octets), None) => Asked::Octets(base16(&string(octets)?)?),
         (Some(text), None, None) => match text {
             Value::String(text) => Asked::Text(text),
-            points if is_lone(&points) => Asked::LoneSurrogates,
+            points if is_lone(&points) => Asked::LoneSurrogates(code_points(&points)),
             _ => return Err(format!("{id}: `input` is no text")),
         },
         (None, None, None) => Asked::Options,
@@ -220,7 +220,7 @@ fn read_case(family: &str, case: Value) -> Result<Case, String> {
             }
             answer
         }
-        ((None, Some(value)), Asked::Text(_) | Asked::Octets(_) | Asked::LoneSurrogates) => {
+        ((None, Some(value)), Asked::Text(_) | Asked::Octets(_) | Asked::LoneSurrogates(_)) => {
             Answer::Accepted(value)
         }
         _ => return Err(format!("{id} states no answer, or too many")),
@@ -358,6 +358,13 @@ fn is_name(name: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     })
+}
+
+fn code_points(points: &Value) -> Vec<u64> {
+    points
+        .as_array()
+        .map(|points| points.iter().filter_map(Value::as_u64).collect())
+        .unwrap_or_default()
 }
 
 fn is_lone(points: &Value) -> bool {

@@ -215,14 +215,18 @@ pub enum Limit {
     /// A text of more than 8,192 code points, counted before the form is put on it. The bound is
     /// 8,192, and the index is where the 8,193rd code point starts.
     InputLength,
+    /// A text with more than 30 marks in a row, counted in the text as it is written, before the
+    /// form is put on it. The bound is 30, and the index is where the run's first mark starts.
+    MarksInARow,
 }
 
 impl Limit {
-    /// The name the hub's documents give the limit: `INPUT_LENGTH`.
+    /// The name the hub's documents give the limit: `INPUT_LENGTH` or `MARKS_IN_A_ROW`.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Limit::InputLength => "INPUT_LENGTH",
+            Limit::MarksInARow => "MARKS_IN_A_ROW",
         }
     }
 }
@@ -274,11 +278,11 @@ pub enum IdentifierParserError {
     Limit {
         /// Which limit.
         limit: Limit,
-        /// The figure of the limit, 8,192 code points. It is the library's figure, and nothing of
-        /// the text.
+        /// The figure of the limit: 8,192 code points, or 30 marks. It is the library's figure, and
+        /// nothing of the text.
         bound: i64,
-        /// Where the 8,193rd code point starts, in bytes from the start of the text. No form has
-        /// been put on the text, so it is the caller's own.
+        /// In bytes from the start of the text: where the 8,193rd code point starts, or where the
+        /// run's first mark starts. No form has been put on the text, so it is the caller's own.
         index: usize,
     },
 }
@@ -301,6 +305,10 @@ impl fmt::Display for IdentifierParserError {
                 Limit::InputLength => write!(
                     f,
                     "more than 8,192 code points ({limit}), the 8,193rd at byte {index}"
+                ),
+                Limit::MarksInARow => write!(
+                    f,
+                    "more than 30 marks in a row ({limit}), the run's first at byte {index}"
                 ),
             },
         }
