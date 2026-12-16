@@ -31,15 +31,16 @@ pub struct IdentifierParserBuilder {
 }
 
 impl IdentifierParserBuilder {
-    /// The least length of a text, in code points: 0 by default, which is every length.
+    /// The least length of the value, after the form, in code points: 0 by default, which is every
+    /// length.
     #[must_use]
     pub fn min_length(mut self, code_points: usize) -> Self {
         self.min_length = code_points;
         self
     }
 
-    /// The greatest length of a text, in code points: 256 by default, and 2,048 at most. There
-    /// is no value that says there is no limit.
+    /// The greatest length of the value, after the form, in code points: 256 by default, and 2,048
+    /// at most. There is no figure that says there is no limit.
     #[must_use]
     pub fn max_length(mut self, code_points: usize) -> Self {
         self.max_length = code_points;
@@ -110,13 +111,13 @@ impl IdentifierParser {
         &self.profile
     }
 
-    /// The least length of a text, in code points.
+    /// The least length of the value, after the form, in code points.
     #[must_use]
     pub fn min_length(&self) -> usize {
         self.min_length
     }
 
-    /// The greatest length of a text, in code points.
+    /// The greatest length of the value, after the form, in code points.
     #[must_use]
     pub fn max_length(&self) -> usize {
         self.max_length

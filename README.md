@@ -197,8 +197,7 @@ subpart of octets that are no UTF-8, such as `E2 82`, is one (Unicode section 3.
 The order is the input ceiling, then a byte that is no UTF-8, then the form, then `min_length` and
 `max_length` on the value, then the profile.
 
-The ceiling bounds `parse`. The other questions take a text of any size and cost time in line with
-it:
+The ceiling bounds `parse`. The other questions take a text of any size and cost time in line with it:
 no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
 question of the text that should cost it most, at two sizes. The dearest are a long run of marks
 (the form's buffer grows by doubling and the marks are sorted, in n log n), a character whose
@@ -248,10 +247,10 @@ the index of the 8,193rd code point and no more.
 
 **Time and memory where no limit reaches.** Only `parse` has a limit on a length.
 `Normalization::apply`, `profile.violation`, `skeleton`, `scripts` and the other questions take a
-text of any size, and cost time and memory in line with it: time that grows with the length (the marks of a run are sorted, in
-n log n), and memory that is a multiple of the text's bytes, which the table gives. A program that
-takes a text from a source it does not trust bounds it before it asks. The peak is of one call,
-above what was live before, as a multiple of the text's bytes:
+text of any size, and cost time and memory in line with it: time that grows with the length (the
+marks of a run are sorted, in n log n), and memory that is a multiple of the text's bytes, which the
+table gives. A program that takes a text from a source it does not trust bounds it before it asks.
+The peak is of one call, above what was live before, as a multiple of the text's bytes:
 
 | Question | Text | 65,536 characters | 1,048,576 characters |
 |---|---|---|---|

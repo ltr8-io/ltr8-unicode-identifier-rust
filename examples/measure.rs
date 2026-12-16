@@ -353,7 +353,7 @@ fn main() {
 
     // The dearest parse that is read: a text of 8,192 code points, the input ceiling, under each
     // form. The slowest found is one letter and 8,191 marks in descending runs of their combining
-    // classes, which the form sorts in time that grows with the square of their number.
+    // classes, which the crate sorts in n log n.
     println!(
         "\n{:<54} {:>10} {:>14}",
         "parse at the input ceiling, best of 200", "text", "time of a call"

@@ -6,10 +6,10 @@
 //!
 //! # What may grow
 //!
-//! The enums of rules, constraints, forms, bases, levels and versions are `#[non_exhaustive]`, and
-//! so are the structs and the variants of the errors: a `match` outside the crate has an arm for
-//! what a later version adds, and a value is made by the library and not by a literal. Each of
-//! these does not compile:
+//! The enums of rules, constraints, limits, forms, bases, levels and versions are
+//! `#[non_exhaustive]`, and so are the structs and the variants of the errors: a `match` outside
+//! the crate has an arm for what a later version adds, and a value is made by the library and not
+//! by a literal. Each of these does not compile:
 //!
 //! ```
 //! use ltr8_unicode_identifier::Rule;
@@ -131,6 +131,29 @@
 //! ```compile_fail,E0639
 //! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
 //! let _ = IdentifierParserError::Limit { limit: Limit::InputLength, bound: 8192, index: 0 };
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::IdentifierParserError;
+//! fn kind(error: IdentifierParserError) -> u8 {
+//!     match error {
+//!         IdentifierParserError::Syntax { .. } => 0,
+//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Limit { .. } => 2,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::IdentifierParserError;
+//! fn kind(error: IdentifierParserError) -> u8 {
+//!     match error {
+//!         IdentifierParserError::Syntax { .. } => 0,
+//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Limit { .. } => 2,
+//!     }
+//! }
 //! ```
 //!
 //! ```

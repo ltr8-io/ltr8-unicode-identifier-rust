@@ -60,7 +60,8 @@ def answers(loaded, tools):
     refusal = lambda c: isinstance(c.get("refused"), dict)
     # A reason of syntax, and one of a limit: INPUT_LENGTH has no value and its index is not a
     # place that a rule refuses at.
-    reason = lambda c: refusal(c) and "reason" in c["refused"] and c["refused"]["reason"] != "INPUT_LENGTH"
+    reason = lambda c: (refusal(c) and "reason" in c["refused"]
+                        and c["refused"]["reason"] != "INPUT_LENGTH")
     limit = lambda c: refusal(c) and c["refused"].get("reason") == "INPUT_LENGTH"
     valued = lambda c: reason(c) and "value" in c["refused"]
     constraint = lambda c: refusal(c) and "constraint" in c["refused"]
