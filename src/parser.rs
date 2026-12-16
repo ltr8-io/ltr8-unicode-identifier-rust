@@ -13,6 +13,7 @@ use crate::error::{Constraint, IdentifierParserError, Limit, ParserBuildError, R
 use crate::profile::IdentifierProfile;
 use crate::properties::{general_category, is_default_ignorable};
 use crate::tables::GeneralCategory;
+use crate::written::written_index;
 
 /// The greatest `max_length` a parser can be made with, in code points: eight times the default.
 const UPPER_BOUND: usize = 2048;
@@ -135,7 +136,10 @@ impl IdentifierParser {
     /// borrowed, where it is in the form already.
     ///
     /// The text is anything that gives its bytes, which are read as UTF-8: a `str`, a `String`,
-    /// or octets that may be no UTF-8. An index counts bytes from the start of the slice given.
+    /// or octets that may be no UTF-8. An index counts bytes from the start of the slice given,
+    /// and is always into it: where the form changed the text, a refusal's index is the start of
+    /// the character written whose form holds the character refused, and the start of a run that
+    /// the form composes or reorders as one.
     ///
     /// # Errors
     ///
@@ -143,7 +147,7 @@ impl IdentifierParser {
     /// marks in a row, [`IdentifierParserError::Constraint`] for the value's length, and
     /// [`IdentifierParserError::Syntax`] for anything else. A byte that is part of no UTF-8
     /// character is refused as `NotStartCharacter` at 0 and as `NotIdentifierCharacter` after
-    /// that, at the byte, and the refusal has no value.
+    /// that, at the byte.
     pub fn parse<'a, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'a T,
@@ -166,11 +170,7 @@ impl IdentifierParser {
                 } else {
                     Rule::NotIdentifierCharacter
                 };
-                return Err(IdentifierParserError::Syntax {
-                    rule,
-                    index,
-                    value: None,
-                });
+                return Err(IdentifierParserError::Syntax { rule, index });
             }
         };
         if let Some(index) = run_of_marks_over_the_limit(text) {
@@ -204,11 +204,12 @@ impl IdentifierParser {
             None => Ok(value),
             Some((rule, index)) => Err(IdentifierParserError::Syntax {
                 rule,
-                index,
-                // The value is kept where the form made it, and the index is into it.
-                value: match value {
-                    Cow::Owned(value) => Some(value),
-                    Cow::Borrowed(_) => None,
+                // The index is into the value, which the caller never sees: it is mapped to the
+                // text, unless the form left the text as it was, or nothing is left of it.
+                index: if rule == Rule::Empty || *value == *text {
+                    index
+                } else {
+                    written_index(text, self.profile.normalization(), &value, index)
                 },
             }),
         }

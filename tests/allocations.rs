@@ -1,6 +1,7 @@
-//! What allocates. A read of a text already in its form, a refusal that holds no value, a
-//! judgement, a property and a level allocate nothing, on refused texts too. A form that changes
-//! the text makes the value, and a skeleton makes its string: those are counted for what they are.
+//! What allocates. A read of a text already in its form, a refusal of a text already in its
+//! form, a judgement, a property and a level allocate nothing, on refused texts too. A form that
+//! changes the text makes the value, and a skeleton makes its string: those are counted for what
+//! they are.
 //!
 //! The count is of the process, so this stands alone in its file, and it holds the one `unsafe`
 //! of the repository: the system allocator, wrapped to count.
@@ -134,8 +135,9 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
         for (ti, text) in texts.iter().enumerate() {
             for (pi, parser) in parsers.iter().enumerate() {
                 let _ = pi;
-                // A refusal, or a read: a text already in its form is borrowed, and a refusal that
-                // holds no value makes none. Those that the form changes are counted below.
+                // A refusal, or a read: a text already in its form is borrowed, and its refusal
+                // makes no value and maps no index. Those that the form changes put prefixes in
+                // it to find the index, and make the value to judge: they are counted below.
                 if !changed[pi][ti] {
                     let _ = parser.parse(text).is_ok();
                 }
@@ -179,9 +181,9 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
-/// A text that is kept holds no more than its size: a value, `Syntax.value`, a skeleton and the
-/// names of a scope. Its capacity is its length and the bytes still held are its length. A string
-/// collected from an iterator would keep up to twice what it needs, so a form's text is shrunk.
+/// A text that is kept holds no more than its size: a value, a skeleton and the names of a scope.
+/// Its capacity is its length and the bytes still held are its length. A string collected from an
+/// iterator would keep up to twice what it needs, so a form's text is shrunk.
 /// The allocations are counted exactly only where the size is known before the text is made: a
 /// copy, and the names of a scope. A form's text is made by the dependency, whose buffers grow
 /// by its own rule, so only its bytes are asserted there.
@@ -231,19 +233,13 @@ fn what_is_kept_holds_no_more_than_its_size() {
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
     let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
+    // A refusal after a form holds no value: it keeps nothing, and its index is into the text, at
+    // the '!' after 600 characters of 3 bytes. The prefix forms that find it are made and dropped.
     let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
-    let IdentifierParserError::Syntax {
-        value: Some(value),
-        index,
-        ..
-    } = error
-    else {
-        panic!("a refusal that holds the value")
+    let IdentifierParserError::Syntax { index, .. } = error else {
+        panic!("a refusal of the syntax")
     };
-    assert_eq!(
-        (index, value.len(), value.capacity(), bytes),
-        (600, 601, 601, 601)
-    );
+    assert_eq!((index, bytes), (1800, 0));
     assert!(allocations >= 1);
     // The decomposition of U+FDFA is 21 times its text, and what is kept is the text alone.
     let long = format!("{}!", "\u{fdfa}".repeat(600));
@@ -262,13 +258,8 @@ fn what_is_kept_holds_no_more_than_its_size() {
     .build()
     .unwrap();
     let (error, _, bytes) = keep(|| big.parse(&long[..300]).unwrap_err());
-    let IdentifierParserError::Syntax {
-        value: Some(value), ..
-    } = error
-    else {
-        panic!("a value")
-    };
-    assert_eq!((value.capacity(), bytes), (value.len(), value.len()));
+    assert!(matches!(error, IdentifierParserError::Syntax { .. }));
+    assert_eq!(bytes, 0);
     let unicode = Unicode::latest();
     let (skeleton, _, bytes) = keep(|| unicode.skeleton(&long));
     assert_eq!(
@@ -321,6 +312,30 @@ fn a_long_run_of_marks_allocates_by_doubling() {
     assert!(allocations <= 100, "{allocations}");
 }
 
+/// A refusal of a text of 8,192 code points that a form changes puts O(log n) prefixes in the form
+/// to find its index, and not one for each code point: a scan of every prefix would make 8,192
+/// strings, and this is far under that.
+fn a_refusal_in_a_long_text_forms_few_prefixes() {
+    let parser = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::NfkcCasefold)
+            .build()
+            .unwrap(),
+    )
+    .max_length(2048)
+    .build()
+    .unwrap();
+    // One letter, 8,190 soft hyphens that the form deletes, and the character refused.
+    let text = format!("A{}!", "\u{AD}".repeat(8190));
+    assert_eq!(text.chars().count(), 8192);
+    let (error, allocations) = count(|| parser.parse(&text).unwrap_err());
+    let IdentifierParserError::Syntax { index, .. } = error else {
+        panic!("a refusal of the syntax")
+    };
+    assert_eq!(index, text.len() - 1);
+    assert!(allocations < 100, "{allocations}");
+}
+
 /// One test alone runs each in turn: the harness runs separate tests at once, on threads of one
 /// process, and what one allocates would be counted in another's window.
 #[test]
@@ -328,4 +343,5 @@ fn allocations_are_counted() {
     a_read_a_refusal_and_a_judgement_allocate_nothing();
     what_is_kept_holds_no_more_than_its_size();
     a_long_run_of_marks_allocates_by_doubling();
+    a_refusal_in_a_long_text_forms_few_prefixes();
 }

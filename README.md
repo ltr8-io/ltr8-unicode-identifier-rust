@@ -137,7 +137,7 @@ restricted and the profile does not add it.
 
 ## What it refuses
 
-A refusal of text is `IdentifierParserError::Syntax { rule, index, value }`,
+A refusal of text is `IdentifierParserError::Syntax { rule, index }`,
 `IdentifierParserError::Constraint { constraint, bound }` or
 `IdentifierParserError::Limit { limit, bound, index }`, the base of the three kinds, none a kind of
 another. A `Syntax` error says that the text is no identifier of the profile. A `Constraint` error
@@ -151,21 +151,32 @@ mark of the run starts. None holds anything of the text.
 A later version may add a kind, so a `match` on it keeps an arm for the rest.
 
 - `rule` is one of `Empty`, `NotNormalized`, `NotStartCharacter`, `JoinerOutOfContext`,
-  `MedialAfterMedial`, `NotIdentifierCharacter` and `MedialAtEnd`, and `index` the byte where the
-  character refused starts. An empty text is refused at 0.
+  `MedialAfterMedial`, `NotIdentifierCharacter` and `MedialAtEnd`, and `index` the byte of the text
+  as given where the character refused starts. An empty text is refused at 0.
 - A byte that is part of no UTF-8 character is refused as `NotStartCharacter` at 0 and as
   `NotIdentifierCharacter` after that, at the byte: the first that no UTF-8 character holds.
 - The text is judged whole before it is judged from the left: its length against the input
   ceiling, a byte that is no UTF-8, its marks in a row, its form, the value's length, then each
   character.
-- `value` is what the form made of the text, where that is another text, and the index is then into
-  it. Otherwise it is `None`.
+- The index is always into the text the caller gave, whether or not the form changed it. Where the
+  form changed the text, it is the start of the character written whose form holds the character
+  refused: a run that the form composes or reorders as one, as `a`, `=` and U+0338 are `a` and
+  U+2260 in NFC, is refused at its start, and a character that the form deletes is passed over to
+  the next. A caller that wants the value and the index into it asks for them:
+  `parser.profile().normalization().apply(text)` and `parser.profile().violation(&value)`.
 
-**What a refusal holds of the text.** `Display` and `Debug` of every error hold the rule, the index
-and a number, and never a character, so a program can log one. A `Debug` of a `value` says only how
-many bytes it has. The text itself is held in two places and nowhere else: `value`, which is a
-field a program reads or leaves, and `Violation::code_point`, the character at the index, which
-`Display` and `Debug` leave out.
+**What a refusal holds of the text.** A `Syntax` error holds a rule and an index, and nothing else.
+`Display` and `Debug` of every error hold the rule, the index and a number, and never a character,
+so a program can log one. The text itself is held in one place and nowhere else:
+`Violation::code_point`, the character at the index, which `Display` and `Debug` leave out.
+
+**What finding the index costs.** The index of a refusal after a form is found by bisecting the
+text's code point boundaries by the length of each prefix's form, so that a text of n code points
+puts O(log n) prefixes in the form and not n. A text of 8,192 code points, refused under
+`NFKC_CASEFOLD` with `max_length` 2,048, puts about a dozen prefixes in the form, and
+`tests/allocations.rs` holds the allocations of that refusal to fewer than 100 where a prefix for
+each code point would take over 8,000. A text that is refused in its form already, and a text that
+no form changes, need none.
 
 A profile that admits nothing, or is ambiguous, is refused by `build()` with an
 `IncoherentProfile`, whose `violations()` list everything wrong, in order: `EmptyStartSet`, each
@@ -318,7 +329,7 @@ the statics are about 270 KB.
 
 **Allocations.** A read, a refusal and a judgement of a text that is in its form allocate nothing,
 which `tests/allocations.rs` counts, on refused texts too. A text that is kept holds no
-more than its size: a value, a refusal's `value`, a skeleton, and the name and skeleton in a
+more than its size: a value, a skeleton, and the name and skeleton in a
 `ConfusableScope`. A text of known size, a copy or a name, is one allocation of it. A text a form
 or a skeleton makes is collected and then shrunk, so it takes the allocations of its growth and
 keeps none of the spare.

@@ -184,8 +184,10 @@ Each is easy to break silently; the test that holds it is named.
   `NotStartCharacter` at 0 and `NotIdentifierCharacter` after, with no value, for each octet in each
   place, by a decoder of Table 3-7 of the Unicode Standard that is not the standard library's
   (`every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does`). A text in its form is
-  borrowed, and a refusal after a form holds the value, with the index into it
-  (`a_text_that_is_in_its_form_is_borrowed_and_one_that_is_not_is_owned`).
+  borrowed, and a refusal after a form holds no value: its index is into the text, the start of
+  the character written whose form holds the one refused, found by `src/written.rs`
+  (`a_text_that_is_in_its_form_is_borrowed_and_one_that_is_not_is_owned`,
+  `tests/written_index.rs`).
 - **Every property of every code point is the data file's**, read a second time
   (`the_identifier_properties_are_those_of_derived_core_properties`,
   `white_space_is_that_of_prop_list`,
@@ -245,10 +247,10 @@ Each is easy to break silently; the test that holds it is named.
   figure and its index, each a count and no part of the text.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too. **A text whose length is known first is made in one allocation of its size, and a text a
-  form makes is shrunk to its size before it is kept**: a value, `Syntax.value`, a skeleton and a
+  form makes is shrunk to its size before it is kept**: a value, a skeleton and a
   scope's names, each held in capacity and in bytes, and counted in allocations only where the size
   is known first. A long run of marks allocates by doubling, never a mark
-  (`allocations_are_counted`, which runs the three checks of `tests/allocations.rs` in turn, since
+  (`allocations_are_counted`, which runs the four checks of `tests/allocations.rs` in turn, since
   the tests of a file run at once and one counts another's allocations).
 - **Every public enum, and the errors' variants, are `#[non_exhaustive]`**, which a
   `compile_fail,E0004` or `compile_fail,E0639` doctest on each holds: those of `src/lib.rs`, and the

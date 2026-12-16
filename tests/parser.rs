@@ -13,11 +13,9 @@ fn parser() -> IdentifierParser {
         .unwrap()
 }
 
-fn syntax(error: IdentifierParserError) -> (Rule, usize, Option<String>) {
+fn syntax(error: IdentifierParserError) -> (Rule, usize) {
     match error {
-        IdentifierParserError::Syntax {
-            rule, index, value, ..
-        } => (rule, index, value),
+        IdentifierParserError::Syntax { rule, index, .. } => (rule, index),
         other => panic!("{other:?} is no refusal of the syntax"),
     }
 }
@@ -186,7 +184,7 @@ fn the_lengths_are_of_code_points_and_judged_on_the_value() {
     );
     assert_eq!(
         syntax(casefold(0).parse(&hyphens).unwrap_err()),
-        (Rule::Empty, 0, Some(String::new()))
+        (Rule::Empty, 0)
     );
 }
 
@@ -292,7 +290,7 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
         let octets = subpart.repeat(8192);
         assert_eq!(
             syntax(parser.parse(&octets).unwrap_err()),
-            (Rule::NotStartCharacter, 0, None),
+            (Rule::NotStartCharacter, 0),
             "{subpart:?}"
         );
         let octets = subpart.repeat(8193);
@@ -417,7 +415,7 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
         octets.push(0xFF);
         assert_eq!(
             syntax(parser.parse(&octets).unwrap_err()),
-            (Rule::NotIdentifierCharacter, octets.len() - 1, None),
+            (Rule::NotIdentifierCharacter, octets.len() - 1),
             "{form:?}"
         );
         // The marks are before the length of the value and the profile.
@@ -535,7 +533,7 @@ fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
             let Some(fault) = first_fault(&text) else {
                 continue;
             };
-            let (rule, index, value) = syntax(parser.parse(&text).unwrap_err());
+            let (rule, index) = syntax(parser.parse(&text).unwrap_err());
             assert_eq!(index, fault, "{text:02X?}");
             assert_eq!(
                 rule,
@@ -545,7 +543,6 @@ fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
                     Rule::NotIdentifierCharacter
                 }
             );
-            assert_eq!(value, None, "a refusal of octets holds no value");
             refused += 1;
         }
     }
@@ -579,21 +576,15 @@ fn a_text_that_is_in_its_form_is_borrowed_and_one_that_is_not_is_owned() {
     assert!(matches!(parser.parse("abc").unwrap(), Cow::Borrowed("abc")));
     assert!(matches!(parser.parse("e\u{301}x").unwrap(), Cow::Owned(_)));
     assert_eq!(parser.parse("e\u{301}x").unwrap(), "\u{e9}x");
-    // A text that is refused after its form changed it holds the changed text, and the index is
-    // into that.
-    let (rule, index, value) = syntax(parser.parse("e\u{301}-").unwrap_err());
-    assert_eq!(
-        (rule, index, value.as_deref()),
-        (Rule::NotIdentifierCharacter, 2, Some("\u{e9}-"))
-    );
-    // And a text that is refused in its form holds none.
-    let (_, index, value) = syntax(parser.parse("\u{e9}-").unwrap_err());
-    assert_eq!((index, value), (2, None));
+    // A text that is refused after its form changed it is refused at the character written whose
+    // form holds the one refused: U+0301 composes with `e`, and is refused at the `-` after it.
+    let (rule, index) = syntax(parser.parse("e\u{301}-").unwrap_err());
+    assert_eq!((rule, index), (Rule::NotIdentifierCharacter, 3));
+    // And a text that is refused in its form is refused at the character, as it stands.
+    let (_, index) = syntax(parser.parse("\u{e9}-").unwrap_err());
+    assert_eq!(index, 2);
     // An empty text, and a text that a form empties, are refused for it, at 0.
-    assert_eq!(
-        syntax(parser.parse("").unwrap_err()),
-        (Rule::Empty, 0, None)
-    );
+    assert_eq!(syntax(parser.parse("").unwrap_err()), (Rule::Empty, 0));
     let casefold = IdentifierParser::builder(
         IdentifierProfile::builder()
             .normalization(Normalization::NfkcCasefold)
@@ -604,7 +595,7 @@ fn a_text_that_is_in_its_form_is_borrowed_and_one_that_is_not_is_owned() {
     .unwrap();
     assert_eq!(
         syntax(casefold.parse("\u{ad}").unwrap_err()),
-        (Rule::Empty, 0, Some(String::new()))
+        (Rule::Empty, 0)
     );
     assert_eq!(casefold.parse("A\u{2065}b").unwrap(), "ab");
 }
