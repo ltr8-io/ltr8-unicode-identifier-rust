@@ -36,7 +36,7 @@ enum Said {
 const FAMILIES: [(&str, usize); 16] = [
     ("choice-ceiling", 38),
     ("choice-lengths", 101),
-    ("choice-marks-in-a-row", 234),
+    ("choice-marks-in-a-row", 342),
     ("choice-octets", 257),
     ("choice-surrogates", 39),
     ("first-fault", 27),
@@ -176,7 +176,7 @@ fn the_port_answers_every_case() {
     assert_eq!(families, BTreeMap::from(FAMILIES));
     assert_eq!(
         (suite.files, suite.cases.len(), run.ran, skips),
-        (16, 2103, 2048, 55)
+        (16, 2211, 2156, 55)
     );
     assert_eq!(
         run.options_refused, 108,
@@ -236,8 +236,8 @@ fn the_port_answers_every_case() {
         "every limit the hub lists is a kind of this port's refusals"
     );
     assert_eq!(
-        run.limits, 135,
-        "the cases refused for a limit that are run: 30 of INPUT_LENGTH and 105 of MARKS_IN_A_ROW; \
+        run.limits, 147,
+        "the cases refused for a limit that are run: 30 of INPUT_LENGTH and 117 of MARKS_IN_A_ROW; \
          two of INPUT_LENGTH hold a lone surrogate"
     );
     assert_eq!(
