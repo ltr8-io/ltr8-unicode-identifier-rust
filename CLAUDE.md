@@ -242,8 +242,8 @@ Each is easy to break silently; the test that holds it is named.
   `no_message_holds_a_character_of_the_text`,
   `no_refusal_holds_a_character_of_the_text_written_or_escaped`, which refuses at a character beyond
   ASCII, by length, over the ceiling and at octets that are no UTF-8, and looks for each character
-  written and escaped). The text is in `value` and `Violation::code_point` alone, which the README
-  says. A length refusal names the option and carries its figure in `bound`, and a limit refusal its
+  written and escaped). The text is in `Violation::code_point` alone, which the README says. A
+  length refusal names the option and carries its figure in `bound`, and a limit refusal its
   figure and its index, each a count and no part of the text.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
   too. **A text whose length is known first is made in one allocation of its size, and a text a

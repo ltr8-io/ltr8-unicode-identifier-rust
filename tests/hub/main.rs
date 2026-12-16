@@ -518,7 +518,8 @@ fn a_wrong_answer_fails() {
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 9);
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 9);
     plant(&|c| c.answer = reason("NOT_START_CHARACTER", 1), 10);
-    // The index of a refusal after a form: the value's own (2), and one on from the text's (2).
+    // The index of a refusal after a form, which is 1 for `a`, U+FF0D and `-` under NFKC: one on,
+    // and one before.
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 2), 5);
     plant(&|c| c.answer = reason("NOT_IDENTIFIER_CHARACTER", 0), 5);
     // A case that states a value of a refusal, which no refusal holds.

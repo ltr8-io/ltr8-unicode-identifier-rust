@@ -225,7 +225,9 @@ fn no_message_holds_a_character_of_the_text() {
     else {
         panic!("a syntax error")
     };
-    assert!(index <= texts[2].len(), "{rule:?} {index}");
+    // `a` is one byte and U+FF21 three, so the character refused starts at byte 4 of the text,
+    // where the value `aA` ends at 2.
+    assert_eq!((rule, index), (Rule::NotIdentifierCharacter, 4));
     // A violation prints no character either, and an incoherent profile names its rules alone.
     let violation = IdentifierProfile::builder()
         .build()

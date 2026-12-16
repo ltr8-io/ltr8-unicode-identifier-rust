@@ -308,7 +308,8 @@ const POOL: [u32; 69] = [
 ];
 
 /// More of the pool: letters that marks compose with. The `O` is this port's, and the Java's pool
-/// has none: U+0304, U+0323 and U+0328 on it make a prefix's form longer than a later one's in bytes.
+/// has none: U+0304, U+0323 and U+0328 on it make a prefix's form longer than a later one's in
+/// bytes.
 const POOL_MORE: [u32; 7] = [
     'o' as u32, 'u' as u32, 'O' as u32, 0x03B1, 0x03C9, 0x03B9, 0x00C5,
 ];

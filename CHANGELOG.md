@@ -6,15 +6,14 @@ in every port; its patch is this port's own.
 ## Unreleased
 
 Refs ltr8-io/ltr8-unicode-identifier#58: a refusal holds a rule and an index into the caller's own
-text, and no value. `IdentifierParserError::Syntax` loses its `value: Option<String>`, and its
-`Debug` shows `rule` and `index` alone. Where the form changed the text, the index is no longer
-into the value: it is the byte of the text as given where the character written starts whose form
-holds the character refused. A run that the form composes or reorders as one is refused at its
-start, and a character that the form deletes is passed over to the next. A caller that wants the
-value and the index into it asks for them, with `Normalization::apply` and
-`IdentifierProfile::violation`. The index is found by bisecting the text's code point boundaries,
-which puts O(log n) prefixes in the form. The suite is pinned to the hub's commit that states every
-case's index into the input alone. Breaking, before any release.
+text, and no value. `IdentifierParserError::Syntax` is `{ rule, index }`, and its `Debug` shows
+those alone. The index is the byte of the text as given where the refused character starts, and
+where the form changed the text, where the character written starts whose form holds the character
+refused. A run that the form composes or reorders as one is refused at its start, and a character
+that the form deletes is passed over to the next. A caller that wants the value and the index into
+it asks for them, with `Normalization::apply` and `IdentifierProfile::violation`. The index is
+found by bisecting the text's code point boundaries, which puts O(log n) prefixes in the form. The
+suite is pinned to the hub's commit that states every case's index into the input alone.
 
 Refs ltr8-io/ltr8-unicode-identifier#34: a text with more than 30 marks in a row, counted in the
 text as it is written, is refused as a limit, which no option moves and no form:
