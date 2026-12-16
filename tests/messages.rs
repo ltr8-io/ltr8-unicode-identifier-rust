@@ -3,8 +3,8 @@
 //! that holds text is `value`, which `Debug` shows only as a length.
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
-    ParserBuildError, Rule, Script, UnicodeVersion,
+    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit,
+    Normalization, ParserBuildError, Rule, Script, UnicodeVersion,
 };
 
 fn parser() -> IdentifierParser {
@@ -78,6 +78,23 @@ fn a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text() {
     assert_eq!(Constraint::MinLength.to_string(), "min_length");
 }
 
+#[test]
+fn a_limit_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text() {
+    let text = format!("{}{SECRET}", "\u{ff21}".repeat(8192));
+    let error = parser().parse(&text).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "more than 8,192 code points (INPUT_LENGTH), the 8,193rd at byte 24576"
+    );
+    assert_eq!(
+        format!("{error:?}"),
+        "Limit { limit: InputLength, bound: 8192, index: 24576 }"
+    );
+    assert_eq!(Limit::InputLength.name(), "INPUT_LENGTH");
+    assert_eq!(Limit::InputLength.to_string(), "INPUT_LENGTH");
+    assert_eq!(format!("{:>14}", Limit::InputLength), "  INPUT_LENGTH");
+}
+
 /// Every path that refuses holds nothing of the text, written as it is or escaped: a text refused
 /// at a character beyond ASCII, by its length, and octets that are no UTF-8, each under a
 /// profile that makes the character something else, and one that does not.
@@ -115,6 +132,8 @@ fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
         for text in octets {
             refusals.extend(parser.parse(text).err());
         }
+        // A text over the input ceiling is a limit, which holds the figure and an index.
+        refusals.extend(parser.parse(&format!("{}1", "\u{ff21}".repeat(8192))).err());
     }
     assert!(refusals.len() >= 20, "{}", refusals.len());
     for error in refusals {

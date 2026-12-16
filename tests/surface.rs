@@ -91,16 +91,16 @@ fn the_enums_that_may_grow_are_non_exhaustive() {
     // The doctests of `src/lib.rs` hold a `compile_fail` for each, which `cargo test --doc` runs.
     let doctests =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
-    assert_eq!(doctests.matches("```compile_fail,E").count(), 9);
+    assert_eq!(doctests.matches("```compile_fail,E").count(), 11);
     // Beside each is a doctest that compiles, with the same import, so that it fails on
     // exhaustiveness alone.
     assert_eq!(
         doctests
             .matches("//! ```\n//! use ltr8_unicode_identifier::")
             .count(),
-        9
+        11
     );
-    assert_eq!(twins(&doctests, "//! "), 7);
+    assert_eq!(twins(&doctests, "//! "), 8);
     // And the four enums that the generator writes hold one each.
     let tables =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tables.rs")).unwrap();

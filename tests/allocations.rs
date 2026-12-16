@@ -261,7 +261,7 @@ fn what_is_kept_holds_no_more_than_its_size() {
     .max_length(2048)
     .build()
     .unwrap();
-    let (error, _, bytes) = keep(|| big.parse(&long[..1800]).unwrap_err());
+    let (error, _, bytes) = keep(|| big.parse(&long[..300]).unwrap_err());
     let IdentifierParserError::Syntax {
         value: Some(value), ..
     } = error

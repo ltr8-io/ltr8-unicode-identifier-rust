@@ -10,10 +10,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit,
+    Normalization,
 };
 use serde_json::{Map, Value, json};
 use suite::{Answer, Asked, Case};
+
+/// The input ceiling, in code points.
+const INPUT_CEILING: i64 = 8192;
 
 /// What a read answers, in the suite's terms. An index is of bytes.
 #[derive(Debug, PartialEq)]
@@ -21,11 +25,14 @@ enum Said {
     Accepted(String),
     Reason(&'static str, usize, Option<String>),
     Constraint(&'static str),
+    /// A limit's name, its figure and its index in bytes.
+    Limit(&'static str, i64, usize),
 }
 
 /// The cases of each family at the commit that the suite is pinned to.
-const FAMILIES: [(&str, usize); 14] = [
-    ("choice-lengths", 90),
+const FAMILIES: [(&str, usize); 15] = [
+    ("choice-ceiling", 38),
+    ("choice-lengths", 101),
     ("choice-octets", 257),
     ("choice-surrogates", 39),
     ("first-fault", 27),
@@ -43,11 +50,11 @@ const FAMILIES: [(&str, usize); 14] = [
 
 /// What the port declares it lacks, and the cases that each marks: its strings hold no lone
 /// surrogate. The capabilities `octets` and `joiners` are not lacked, and are run.
-const DECLARED: [(&str, usize); 1] = [("lone_surrogates", 39)];
+const DECLARED: [(&str, usize); 1] = [("lone_surrogates", 42)];
 
 /// The capabilities that the README lists, and the number of cases that mark each.
 const CAPABILITIES: [(&str, usize); 3] =
-    [("joiners", 107), ("lone_surrogates", 39), ("octets", 257)];
+    [("joiners", 107), ("lone_surrogates", 42), ("octets", 266)];
 
 /// The capabilities that a case's content marks.
 fn marks(case: &Case) -> Vec<&'static str> {
@@ -85,6 +92,8 @@ struct Run {
     marked: BTreeMap<&'static str, usize>,
     families: BTreeMap<String, usize>,
     below_zero: usize,
+    /// The cases that a limit refuses, which are run.
+    limits: usize,
     options_refused: usize,
     /// The id of each case that failed, a colon and what differed.
     failures: Vec<String>,
@@ -99,6 +108,7 @@ fn run(cases: &[Case]) -> Run {
         marked: BTreeMap::new(),
         families: BTreeMap::new(),
         below_zero: 0,
+        limits: 0,
         options_refused: 0,
         failures: Vec::new(),
     };
@@ -117,6 +127,9 @@ fn run(cases: &[Case]) -> Run {
         run.ran += 1;
         if matches!(case.answer, Answer::Options) {
             run.options_refused += 1;
+        }
+        if matches!(&case.answer, Answer::Reason(name, ..) if limit_named(name).is_some()) {
+            run.limits += 1;
         }
         if states_below_zero(&case.options) {
             run.below_zero += 1;
@@ -157,7 +170,7 @@ fn the_port_answers_every_case() {
     assert_eq!(families, BTreeMap::from(FAMILIES));
     assert_eq!(
         (suite.files, suite.cases.len(), run.ran, skips),
-        (14, 1810, 1771, 39)
+        (15, 1859, 1817, 42)
     );
     assert_eq!(
         run.options_refused, 108,
@@ -178,12 +191,38 @@ fn the_port_answers_every_case() {
     assert_eq!(table, BTreeMap::from(CAPABILITIES));
     assert_eq!(run.skipped, BTreeMap::from(DECLARED), "each skip is marked");
     assert_eq!(
-        run.marked["octets"], 257,
+        run.marked["octets"], 266,
         "the cases of octets are run, and none is skipped"
     );
     assert_eq!(
         run.marked["joiners"], 107,
         "the host has the joiners as XID_Continue, and runs them"
+    );
+    // The README lists exactly one limit, the input ceiling, and the ceiling of one `max_length`.
+    assert_eq!(
+        suite.limits,
+        [(
+            "INPUT_LENGTH".to_owned(),
+            "identifier".to_owned(),
+            INPUT_CEILING
+        )],
+        "the hub lists one limit, and this port maps it to its kind"
+    );
+    assert_eq!(
+        suite.ceilings,
+        [("identifier".to_owned(), 256, 2048)],
+        "the ceiling of `max_length` is eight times its default"
+    );
+    assert!(
+        suite
+            .limits
+            .iter()
+            .all(|(name, _, _)| limit_named(name).is_some()),
+        "every limit the hub lists is a kind of this port's refusals"
+    );
+    assert_eq!(
+        run.limits, 23,
+        "the cases refused for the limit are 25, of which two hold a lone surrogate and are skipped"
     );
     assert_eq!(
         run.below_zero, 6,
@@ -543,6 +582,12 @@ fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierParserError>) -> Sai
         Err(IdentifierParserError::Constraint { constraint, .. }) => {
             Said::Constraint(constraint.name())
         }
+        Err(IdentifierParserError::Limit {
+            limit,
+            bound,
+            index,
+            ..
+        }) => Said::Limit(limit.name(), bound, index),
         Err(other) => panic!("an error that the contract does not name: {other:?}"),
     }
 }
@@ -679,19 +724,35 @@ fn judge(case: &Case) -> Result<(), String> {
                 return Err("a refusal of a reason states no index".into());
             };
             let value = value.as_ref().map(|v| text_of(v, "`value`")).transpose()?;
-            let name = reason_named(name)?;
-            let index = match (&case.asked, &value) {
-                (Asked::Octets(octets), _) => {
-                    if *index > octets.len() {
+            // A limit's index is into the text as it is given, and it holds no value.
+            if let Some(limit) = limit_named(name) {
+                if value.is_some() {
+                    return Err("a limit holds no value".into());
+                }
+                let index = match &case.asked {
+                    Asked::Octets(octets) if *index > octets.len() => {
                         return Err(format!("the index {index} is past the end of the octets"));
                     }
-                    *index
-                }
-                (Asked::Text(_), Some(value)) => byte_index(value, *index)?,
-                (Asked::Text(text), None) => byte_index(text, *index)?,
-                _ => return Err("a case that asks nothing refuses a reason".into()),
-            };
-            Said::Reason(name, index, value)
+                    Asked::Octets(_) => *index,
+                    Asked::Text(text) => byte_index(text, *index)?,
+                    _ => return Err("a case that asks nothing refuses a limit".into()),
+                };
+                Said::Limit(limit.name(), INPUT_CEILING, index)
+            } else {
+                let name = reason_named(name)?;
+                let index = match (&case.asked, &value) {
+                    (Asked::Octets(octets), _) => {
+                        if *index > octets.len() {
+                            return Err(format!("the index {index} is past the end of the octets"));
+                        }
+                        *index
+                    }
+                    (Asked::Text(_), Some(value)) => byte_index(value, *index)?,
+                    (Asked::Text(text), None) => byte_index(text, *index)?,
+                    _ => return Err("a case that asks nothing refuses a reason".into()),
+                };
+                Said::Reason(name, index, value)
+            }
         }
         Answer::Options => return Err("unreachable".into()),
     };
@@ -703,6 +764,13 @@ fn judge(case: &Case) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The limit that a reason of the contract's table names, if it names one.
+fn limit_named(name: &str) -> Option<Limit> {
+    [Limit::InputLength]
+        .into_iter()
+        .find(|limit| limit.name() == name)
 }
 
 /// The name of a reason of the contract's table, as the library spells it.

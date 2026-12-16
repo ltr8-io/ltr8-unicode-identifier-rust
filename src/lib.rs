@@ -100,6 +100,40 @@
 //! ```
 //!
 //! ```
+//! use ltr8_unicode_identifier::Limit;
+//! fn name(limit: Limit) -> u8 {
+//!     match limit {
+//!         Limit::InputLength => 0,
+//!         _ => 99,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0004
+//! use ltr8_unicode_identifier::Limit;
+//! fn name(limit: Limit) -> u8 {
+//!     match limit {
+//!         Limit::InputLength => 0,
+//!     }
+//! }
+//! ```
+//!
+//! ```
+//! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
+//! fn f(error: IdentifierParserError) -> Option<(Limit, i64, usize)> {
+//!     match error {
+//!         IdentifierParserError::Limit { limit, bound, index, .. } => Some((limit, bound, index)),
+//!         _ => None,
+//!     }
+//! }
+//! ```
+//!
+//! ```compile_fail,E0639
+//! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
+//! let _ = IdentifierParserError::Limit { limit: Limit::InputLength, bound: 8192, index: 0 };
+//! ```
+//!
+//! ```
 //! use ltr8_unicode_identifier::Normalization;
 //! fn name(form: Normalization) -> u8 {
 //!     match form {
@@ -258,8 +292,8 @@ mod tables;
 mod unicode;
 
 pub use error::{
-    Constraint, IdentifierParserError, IncoherentProfile, ParseScriptError, ParseVersionError,
-    ParserBuildError, Rule, Violation,
+    Constraint, IdentifierParserError, IncoherentProfile, Limit, ParseScriptError,
+    ParseVersionError, ParserBuildError, Rule, Violation,
 };
 pub use joiner::joiner_permitted;
 pub use normalization::Normalization;

@@ -82,8 +82,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|
 | `IdentifierProfile`, `IdentifierProfile::builder()`, `IdentifierProfileBuilder` | What an identifier is: `start_base`, `continue_base` (`Base::{Xid, Id, Ascii, None}`), `start_add`, `continue_add`, `medial`, `exclude`, `normalization`, and `build()`, which refuses an incoherent profile |
 | `profile.violation(text)`, `identifier_end(text, from)`, `is_start`, `is_continue`, `is_medial`, `is_identifier_character`, `adds` | What is wrong with a text as an identifier, where one that starts at a byte ends, and what a character is to the profile; the accessors of the seven parts |
-| `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, in code points, and `parse(text)` |
-| `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule` and `Constraint` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
+| `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, which count the value in code points, and `parse(text)` |
+| `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `Limit`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule`, `Constraint` and `Limit` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
 | `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
 | `joiner_permitted(text, index)` | Whether the U+200C or U+200D at a byte index stands in a context that UTS #39 section 3.1.1.1 permits |
@@ -137,18 +137,24 @@ restricted and the profile does not add it.
 
 ## What it refuses
 
-A refusal of text is `IdentifierParserError::Syntax { rule, index, value }` or
-`IdentifierParserError::Constraint { constraint, bound }`, the base of the two kinds, whose `bound`
-is `Some` of the figure the length was held to, `min_length` or `max_length`, in code points, and
-nothing of the text. A later version may add a kind, so a `match` on it keeps an arm for the rest.
+A refusal of text is `IdentifierParserError::Syntax { rule, index, value }`,
+`IdentifierParserError::Constraint { constraint, bound }` or
+`IdentifierParserError::Limit { limit, bound, index }`, the base of the three kinds, none a kind of
+another. A `Syntax` error says that the text is no identifier of the profile. A `Constraint` error
+says that the parser declines the value's length, and its `bound` is `Some` of the figure the length
+was held to, `min_length` or `max_length`, in code points. A `Limit` error says that the text is
+more than the library reads, which no option moves: its receiver stores the value another way or
+reads it with another reader. `limit` is `Limit::InputLength`, named `INPUT_LENGTH`, `bound` is
+8,192, and `index` is the byte where the 8,193rd code point starts. None holds anything of the text.
+A later version may add a kind, so a `match` on it keeps an arm for the rest.
 
 - `rule` is one of `Empty`, `NotNormalized`, `NotStartCharacter`, `JoinerOutOfContext`,
   `MedialAfterMedial`, `NotIdentifierCharacter` and `MedialAtEnd`, and `index` the byte where the
   character refused starts. An empty text is refused at 0.
 - A byte that is part of no UTF-8 character is refused as `NotStartCharacter` at 0 and as
   `NotIdentifierCharacter` after that, at the byte: the first that no UTF-8 character holds.
-- The text is judged whole before it is judged from the left: its length, a byte that is no UTF-8,
-  its form, then each character.
+- The text is judged whole before it is judged from the left: its length against the input
+  ceiling, a byte that is no UTF-8, its form, the value's length, then each character.
 - `value` is what the form made of the text, where that is another text, and the index is then into
   it. Otherwise it is `None`.
 
@@ -171,14 +177,28 @@ space other than U+0020, as an addition). Options that make no parser are refuse
 | `max_length` | 256 code points | 2,048 code points |
 | `min_length` | 0 | `max_length` |
 
-The length is judged first, before the text is parsed: a text over `max_length` is refused as
-`Constraint::MaxLength` whatever else is wrong with it, and one under `min_length` as `MinLength`. A
-length is of code points: a character is one however many octets it has, so 256 characters of four
-octets are 256, and each maximal subpart of octets that are no UTF-8, such as `E2 82`, is one
-(Unicode section 3.9). It is of the text as given, before the form is applied. A refusal names the
-option, and says `in code points`.
+Two lengths are judged, both in code points, so that every port refuses the same texts: a character
+is one however many octets it has, so 256 characters of four octets are 256, and each maximal
+subpart of octets that are no UTF-8, such as `E2 82`, is one (Unicode section 3.9).
 
-The limit bounds `parse`. The other questions take a text of any size and cost time in line with it:
+- **The value's**, against `min_length` and `max_length`. The value is what the profile's form makes
+  of the text, so `e` and U+0301 are one code point in NFC, U+FDFA is 18 in NFKC, and a soft hyphen
+  is none in `NFKC_CASEFOLD`. A value over `max_length` is refused as `Constraint::MaxLength`
+  whatever else is wrong with it, and one under `min_length` as `MinLength`. A refusal names the
+  option, says `in code points`, and carries the figure. A text that its form empties is refused for
+  `min_length` where that is above 0, and as `Empty` otherwise.
+- **The text's**, as it is given, against the input ceiling of 8,192 code points, which no option
+  sets or moves and which is no multiple of `max_length`. A text over it is refused as
+  `Limit::InputLength`, before anything else is asked of it, and before its form is made: 8,191 soft
+  hyphens and a letter are read under `NFKC_CASEFOLD`, and 8,192 and a letter are not. The count
+  reads no octet of a text that its size settles: a text of 8,192 octets or fewer is under the
+  ceiling, and one of more than 32,768 is over it.
+
+The order is the input ceiling, then a byte that is no UTF-8, then the form, then `min_length` and
+`max_length` on the value, then the profile.
+
+The ceiling bounds `parse`. The other questions take a text of any size and cost time in line with
+it:
 no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
 question of the text that should cost it most, at two sizes. The dearest are a long run of marks
 (the form's buffer grows by doubling and the marks are sorted, in n log n), a character whose
@@ -198,11 +218,11 @@ Silicon laptop, the best of five runs.
 | `script_extensions`, `is_identifier_allowed` | one code point | 2.2 to 2.4 ns |
 | `parse` | 16 octets of ASCII, accepted or refused at the end | 50 ns |
 | `parse` | 256 code points of ASCII, the default limit | 0.72 µs |
-| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 21 µs |
-| `parse` | 2,048 code points (3,072 octets) to be composed | 33 µs |
-| `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 45 µs |
-| `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 409 µs |
-| `parse`, NFKC_CASEFOLD, **the dearest** | the same, 256 and 2,048 code points | 68 µs, 544 µs |
+| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 19 µs |
+| `parse` | 2,048 code points (3,072 octets) to be composed | 32 µs |
+| `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 46 µs |
+| `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 360 µs |
+| `parse`, NFKC_CASEFOLD | the same, 256 and 2,048 code points | 55 µs, 440 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
@@ -210,9 +230,25 @@ A text that a form changes is made into its form whole before it is judged, so a
 costs what a read of the whole text does. The form is run once, into a string that grows, and the
 string is shrunk to its size before it is kept.
 
-**Time and memory where no limit reaches.** Only `parse` has a length limit. `Normalization::apply`,
-`profile.violation`, `skeleton`, `scripts` and the other questions take a text of any size, and cost
-time and memory in line with it: time that grows with the length (the marks of a run are sorted, in
+**At the input ceiling.** A parser puts a text of at most 8,192 code points in its form, so a read
+of that many is the dearest, and the sort of marks is the cost to measure first. The slowest marks
+found are one letter and 8,191 combining marks in descending runs over 24 classes, from U+0315 of
+class 232, U+0301 of 230 and U+0316 of 220 down. The crate sorts a run of marks in n log n, and none
+of them is slow: a read takes about 0.13 to 0.14 ms under NFC and NFKC, 0.10 to 0.12 ms under NFD
+and NFKD, and 0.33 ms under `NFKC_CASEFOLD`. Over two classes the same reads take 0.11 to 0.18 ms
+under the four forms and 0.27 ms under `NFKC_CASEFOLD`, and marks of two classes that alternate 0.08
+to 0.11 ms and 0.27 ms. The slowest text found is 8,192 U+FDFA, which is 18 characters each in NFKC:
+1.4 ms under NFKC, 0.9 ms under NFKD and 1.7 ms under `NFKC_CASEFOLD`, 0.08 to 0.11 ms under NFC and
+NFD, and 0.04 ms or less with no form or `AsciiCasefold`. Letters of ASCII take 5 µs under the four
+forms, 0.14 ms under `NFKC_CASEFOLD`, which maps each, and 0.3 µs with no form. Each figure is the
+best of 200 reads, with `max_length` at 2,048, so that the value is made and then refused for its
+length. A text over the ceiling is refused before its form is asked for, in about 13 µs for 8,193
+letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the time finds
+the index of the 8,193rd code point and no more.
+
+**Time and memory where no limit reaches.** Only `parse` has a limit on a length.
+`Normalization::apply`, `profile.violation`, `skeleton`, `scripts` and the other questions take a
+text of any size, and cost time and memory in line with it: time that grows with the length (the marks of a run are sorted, in
 n log n), and memory that is a multiple of the text's bytes, which the table gives. A program that
 takes a text from a source it does not trust bounds it before it asks. The peak is of one call,
 above what was live before, as a multiple of the text's bytes:

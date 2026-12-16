@@ -7,8 +7,8 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel, Script, Unicode,
-    joiner_permitted,
+    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    RestrictionLevel, Script, Unicode, joiner_permitted,
 };
 
 const SMALL: usize = 4_096;
@@ -256,12 +256,21 @@ fn a_scope_of_many_names_costs_time_in_line_with_its_names() {
     let ratio = second.as_secs_f64() / first.as_secs_f64().max(50e-6);
     println!("a scope: {first:?} then {second:?}, {ratio:.1} times");
     assert!(ratio < BOUND, "{ratio:.1}");
-    // The parser's own limit holds work to its length: a text of 2,048 code points at most is read,
-    // whatever their octets.
+    // The input ceiling holds work to its length: a text of 8,192 code points at most is put in a
+    // form, whatever their octets, and a text over it is refused with none.
     let parser = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
         .max_length(2048)
         .build()
         .unwrap();
     assert!(parser.parse(&"a".repeat(2049)).is_err());
     assert!(parser.parse(&"\u{20000}".repeat(2049)).is_err());
+    let over = |text: String| {
+        matches!(
+            parser.parse(&text),
+            Err(IdentifierParserError::Limit { .. })
+        )
+    };
+    assert!(over(format!("x{}", "\u{301}".repeat(8192))));
+    assert!(over("\u{fdfa}".repeat(8193)));
+    assert!(over(format!("x{}", "\u{301}".repeat(1 << 20))));
 }

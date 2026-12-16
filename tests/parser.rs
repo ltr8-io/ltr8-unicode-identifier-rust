@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use ltr8_unicode_identifier::{
-    Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit, Normalization,
     ParserBuildError, Rule,
 };
 
@@ -29,10 +29,22 @@ fn constraint(error: IdentifierParserError) -> Constraint {
     }
 }
 
-/// `docs/parser.md`: the length is in code points, 256 by default and 2,048 at the upper bound, and
-/// it is judged before the text is read.
+fn limit(error: IdentifierParserError) -> (Limit, i64, usize) {
+    match error {
+        IdentifierParserError::Limit {
+            limit,
+            bound,
+            index,
+            ..
+        } => (limit, bound, index),
+        other => panic!("{other:?} is no refusal of a limit"),
+    }
+}
+
+/// `docs/parser.md`: the length is of the value, in code points, 256 by default and 2,048 at the
+/// upper bound, and it is judged after the text is read and put in its form.
 #[test]
-fn the_lengths_are_of_code_points_and_judged_first() {
+fn the_lengths_are_of_code_points_and_judged_on_the_value() {
     let parser = parser();
     assert_eq!((parser.min_length(), parser.max_length()), (0, 256));
     // At the limit, one under and one over, whatever the character's octets. The text is of 1-,
@@ -54,11 +66,12 @@ fn the_lengths_are_of_code_points_and_judged_first() {
             }
         }
     }
-    // Each maximal subpart of octets that are no UTF-8 is one: `E2 82` and `F0 9F 98` are one each,
-    // and so is a lone continuation octet. They are refused for their place, at the first.
+    // Octets that are no UTF-8 have no value, and are refused for their place, at the first, under
+    // every length: `E2 82` and `F0 9F 98` are one code point each, and so is a lone continuation
+    // octet, but none is counted for `max_length`.
     for subpart in [&[0xE2u8, 0x82][..], &[0xF0, 0x9F, 0x98][..], &[0x80][..]] {
         let octets = |count: usize| [&b"a"[..], &subpart.repeat(count)[..]].concat();
-        for count in [254, 255] {
+        for count in [254, 255, 256, 257] {
             let fault = syntax(parser.parse(&octets(count)).unwrap_err());
             assert_eq!(
                 (fault.0, fault.1),
@@ -66,19 +79,12 @@ fn the_lengths_are_of_code_points_and_judged_first() {
                 "{subpart:?}"
             );
         }
-        assert_eq!(
-            constraint(parser.parse(&octets(256)).unwrap_err()),
-            Constraint::MaxLength,
-            "{subpart:?}"
-        );
     }
-    // A text that is too long is refused for it, whatever else is wrong with it.
+    // A fault in octets is refused before the length of the text that would be.
     let mut octets = vec![b'a'; 300];
     octets[10] = 0xFF;
-    assert_eq!(
-        constraint(parser.parse(&octets).unwrap_err()),
-        Constraint::MaxLength
-    );
+    assert_eq!(syntax(parser.parse(&octets).unwrap_err()).1, 10);
+    // A value that is too long is refused for it, whatever else is wrong with it.
     assert_eq!(
         constraint(parser.parse(&"1".repeat(300)).unwrap_err()),
         Constraint::MaxLength
@@ -93,18 +99,12 @@ fn the_lengths_are_of_code_points_and_judged_first() {
         constraint(at_least.parse("").unwrap_err()),
         Constraint::MinLength
     );
-    assert_eq!(
-        constraint(at_least.parse(&b"1\xFF"[..]).unwrap_err()),
-        Constraint::MinLength
-    );
+    assert_eq!(syntax(at_least.parse(&b"1\xFF"[..]).unwrap_err()).1, 1);
     assert_eq!(
         constraint(at_least.parse("\u{20000}\u{20000}").unwrap_err()),
         Constraint::MinLength
     );
-    assert_eq!(
-        constraint(at_least.parse(&b"a\xE2\x82"[..]).unwrap_err()),
-        Constraint::MinLength
-    );
+    assert_eq!(syntax(at_least.parse(&b"a\xE2\x82"[..]).unwrap_err()).1, 1);
     assert!(at_least.parse("abc").is_ok());
     assert!(at_least.parse("\u{20000}\u{20000}\u{20000}").is_ok());
     assert!(at_least.parse("a\u{20000}\u{20000}").is_ok());
@@ -132,16 +132,183 @@ fn the_lengths_are_of_code_points_and_judged_first() {
             }
         }
     }
-    // The length is of the text as given: a form that shortens it does not bring it under. `a` and
-    // U+0301 are two code points, and the one that NFC makes of them is one.
+    // The length is of the value: a form that shortens the text brings it under. `a` and U+0301
+    // are two code points, and the one that NFC makes of them is one.
     let shortening = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
         .max_length(1)
         .build()
         .unwrap();
     assert!(shortening.parse("\u{e1}").is_ok());
+    assert_eq!(shortening.parse("a\u{301}").unwrap(), "\u{e1}");
     assert_eq!(
-        constraint(shortening.parse("a\u{301}").unwrap_err()),
+        constraint(shortening.parse("ab").unwrap_err()),
         Constraint::MaxLength
+    );
+    let two = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+        .min_length(2)
+        .build()
+        .unwrap();
+    assert_eq!(
+        constraint(two.parse("a\u{301}").unwrap_err()),
+        Constraint::MinLength
+    );
+    // And a form that lengthens it takes it over: U+FDFA is eighteen code points in NFKC.
+    let lengthening = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::Nfkc)
+            .build()
+            .unwrap(),
+    )
+    .max_length(17)
+    .build()
+    .unwrap();
+    assert_eq!(
+        constraint(lengthening.parse("\u{fdfa}").unwrap_err()),
+        Constraint::MaxLength
+    );
+    // A value that no character is left of is refused for `min_length` where it is above 0, and
+    // for `EMPTY` otherwise.
+    let casefold = |min: usize| {
+        IdentifierParser::builder(
+            IdentifierProfile::builder()
+                .normalization(Normalization::NfkcCasefold)
+                .build()
+                .unwrap(),
+        )
+        .min_length(min)
+        .build()
+        .unwrap()
+    };
+    let hyphens = "\u{ad}".repeat(128);
+    assert_eq!(
+        constraint(casefold(1).parse(&hyphens).unwrap_err()),
+        Constraint::MinLength
+    );
+    assert_eq!(
+        syntax(casefold(0).parse(&hyphens).unwrap_err()),
+        (Rule::Empty, 0, Some(String::new()))
+    );
+}
+
+/// `docs/parser.md`: a text over 8,192 code points, counted before its form, is refused as a limit
+/// that no option moves, first of everything, at the 8,193rd code point.
+#[test]
+fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
+    let make = |form: Normalization, max_length: usize| {
+        IdentifierParser::builder(
+            IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap(),
+        )
+        .max_length(max_length)
+        .build()
+        .unwrap()
+    };
+    // The figure is the library's, and no `max_length` moves it.
+    for max_length in [1, 256, 2048] {
+        let parser = make(Normalization::None, max_length);
+        let at = limit(parser.parse(&"a".repeat(8193)).unwrap_err());
+        assert_eq!(at, (Limit::InputLength, 8192, 8192), "{max_length}");
+    }
+    // A text of 8,192 code points is not over it, and is judged as any other: refused for the
+    // value's length, and not for the ceiling.
+    let parser = make(Normalization::None, 2048);
+    assert_eq!(
+        constraint(parser.parse(&"a".repeat(8192)).unwrap_err()),
+        Constraint::MaxLength
+    );
+    // The index is where the 8,193rd code point starts, in bytes, whatever the characters.
+    for (character, width) in [("a", 1), ("\u{e9}", 2), ("\u{4e00}", 3), ("\u{20000}", 4)] {
+        let text = character.repeat(8193);
+        let error = parser.parse(&text).unwrap_err();
+        assert_eq!(limit(error), (Limit::InputLength, 8192, 8192 * width));
+        let text = character.repeat(8192);
+        assert!(
+            matches!(
+                parser.parse(&text),
+                Err(IdentifierParserError::Constraint { .. })
+            ),
+            "{character:?}"
+        );
+    }
+    // The cheap counts agree with the exact ones at the cut-offs of the sizes: 8,192 octets and
+    // under are under the ceiling, and over 32,768 octets are over it.
+    assert!(matches!(
+        parser.parse(&"a".repeat(8192)),
+        Err(IdentifierParserError::Constraint { .. })
+    ));
+    let long = "\u{20000}".repeat(8192);
+    assert_eq!(long.len(), 32768);
+    assert!(matches!(
+        parser.parse(&long),
+        Err(IdentifierParserError::Constraint { .. })
+    ));
+    assert_eq!(
+        limit(parser.parse(&format!("{long}a")).unwrap_err()),
+        (Limit::InputLength, 8192, 32768)
+    );
+    assert_eq!(limit(parser.parse(&"a".repeat(32769)).unwrap_err()).2, 8192);
+    // It counts the text and not the value: 8,191 soft hyphens and a letter are read under
+    // `NFKC_CASEFOLD`, which leaves one code point, and 8,192 and a letter are a limit.
+    let casefold = make(Normalization::NfkcCasefold, 256);
+    assert_eq!(
+        casefold
+            .parse(&format!("{}a", "\u{ad}".repeat(8191)))
+            .unwrap(),
+        "a"
+    );
+    assert_eq!(
+        limit(
+            casefold
+                .parse(&format!("{}a", "\u{ad}".repeat(8192)))
+                .unwrap_err()
+        ),
+        (Limit::InputLength, 8192, 16384)
+    );
+    // It is judged before octets that are no UTF-8, and before everything the profile refuses.
+    let mut octets = vec![b'a'; 8193];
+    octets[5] = 0xFF;
+    assert_eq!(limit(parser.parse(&octets).unwrap_err()).2, 8192);
+    assert_eq!(
+        limit(
+            parser
+                .parse(&format!("1-{}", "!".repeat(8191)))
+                .unwrap_err()
+        )
+        .2,
+        8192
+    );
+    // In octets the 8,193rd code point may be a maximal subpart of a sequence, and each counts one.
+    for subpart in [&[0xE2u8, 0x82][..], &[0xF0, 0x9F, 0x98][..], &[0x80][..]] {
+        let mut octets = vec![b'a'; 8192];
+        octets.extend_from_slice(subpart);
+        assert_eq!(
+            limit(parser.parse(&octets).unwrap_err()),
+            (Limit::InputLength, 8192, 8192),
+            "{subpart:?}"
+        );
+        // 8,192 of them are 8,192 code points, and no more, and are refused for their place.
+        let octets = subpart.repeat(8192);
+        assert_eq!(
+            syntax(parser.parse(&octets).unwrap_err()),
+            (Rule::NotStartCharacter, 0, None),
+            "{subpart:?}"
+        );
+        let octets = subpart.repeat(8193);
+        assert_eq!(
+            limit(parser.parse(&octets).unwrap_err()),
+            (Limit::InputLength, 8192, 8192 * subpart.len()),
+            "{subpart:?}"
+        );
+    }
+    // The ill-formed octets of one text with the sequence of an 8,192nd character cut short.
+    let mut octets = "\u{20000}".repeat(8191).into_bytes();
+    octets.extend_from_slice(&[0xF0, 0xA0]);
+    octets.push(b'a');
+    assert_eq!(
+        limit(parser.parse(&octets).unwrap_err()),
+        (Limit::InputLength, 8192, 8191 * 4 + 2)
     );
 }
 

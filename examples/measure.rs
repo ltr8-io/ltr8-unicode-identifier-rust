@@ -74,6 +74,32 @@ fn nanos(calls: u32, mut work: impl FnMut()) -> f64 {
     best
 }
 
+/// A mark of each combining class from 232 down, the highest class first: U+0315 of 232, U+0301 of
+/// 230, U+0316 of 220 and so on. A mark is chosen that no form changes or composes with `x`.
+fn mark_of_each_class() -> Vec<char> {
+    let mut found: Vec<(u8, char)> = Vec::new();
+    for c in (0x300..=0x1FFFFu32).filter_map(char::from_u32) {
+        let class = unicode_normalization::char::canonical_combining_class(c);
+        if class == 0 || class > 232 || found.iter().any(|(known, _)| *known == class) {
+            continue;
+        }
+        let single = c.to_string();
+        let whole = format!("x{c}");
+        if [
+            Normalization::Nfc,
+            Normalization::Nfkd,
+            Normalization::NfkcCasefold,
+        ]
+        .iter()
+        .all(|form| form.apply(&single) == single && form.apply(&whole) == whole)
+        {
+            found.push((class, c));
+        }
+    }
+    found.sort_by_key(|(class, _)| std::cmp::Reverse(*class));
+    found.into_iter().map(|(_, c)| c).collect()
+}
+
 fn line(name: &str, size: &str, nanos: f64) {
     println!("{name:<54} {size:>10} {nanos:>14.1} ns");
 }
@@ -323,6 +349,95 @@ fn main() {
                 }),
             );
         }
+    }
+
+    // The dearest parse that is read: a text of 8,192 code points, the input ceiling, under each
+    // form. The slowest found is one letter and 8,191 marks in descending runs of their combining
+    // classes, which the form sorts in time that grows with the square of their number.
+    println!(
+        "\n{:<54} {:>10} {:>14}",
+        "parse at the input ceiling, best of 200", "text", "time of a call"
+    );
+    let classes = mark_of_each_class();
+    let descending = |count: usize, length: usize| {
+        let mut text = String::from("x");
+        let marks = &classes[..count];
+        for (n, mark) in marks.iter().enumerate() {
+            let run = (length - 1) / count + usize::from(n < (length - 1) % count);
+            text.extend(std::iter::repeat_n(*mark, run));
+        }
+        assert_eq!(text.chars().count(), length);
+        text
+    };
+    let ceiling: [(String, String); 5] = [
+        (
+            "a letter and marks of 24 classes, highest down".into(),
+            descending(24, 8192),
+        ),
+        (
+            "a letter and marks of two classes, highest down".into(),
+            descending(2, 8192),
+        ),
+        (
+            "a letter and marks of two classes that alternate".into(),
+            format!("x{}", "\u{301}\u{316}".repeat(4095) + "\u{301}"),
+        ),
+        ("U+FDFA, 8,192 times".into(), "\u{fdfa}".repeat(8192)),
+        ("letters of ASCII".into(), "a".repeat(8192)),
+    ];
+    for (name, text) in &ceiling {
+        for (form_name, form) in [
+            ("NONE", Normalization::None),
+            ("NFC", Normalization::Nfc),
+            ("NFD", Normalization::Nfd),
+            ("NFKC", Normalization::Nfkc),
+            ("NFKD", Normalization::Nfkd),
+            ("NFKC_CASEFOLD", Normalization::NfkcCasefold),
+            ("ASCII_CASEFOLD", Normalization::AsciiCasefold),
+        ] {
+            let parser = IdentifierParser::builder(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .max_length(2048)
+            .build()
+            .unwrap();
+            let mut best = f64::MAX;
+            for _ in 0..200 {
+                let start = Instant::now();
+                black_box(parser.parse(black_box(text.as_str()))).ok();
+                best = best.min(start.elapsed().as_secs_f64() * 1e9);
+            }
+            line(&format!("{form_name}, {name}"), "8,192 cp", best);
+        }
+    }
+
+    // A text over the ceiling is refused before its form is asked for, and a text of more than
+    // four octets for each code point of it is refused by its size, and its index is found by
+    // reading no more than 8,192 code points.
+    let over = IdentifierParser::builder(
+        IdentifierProfile::builder()
+            .normalization(Normalization::NfkcCasefold)
+            .build()
+            .unwrap(),
+    )
+    .build()
+    .unwrap();
+    for (name, text) in [
+        ("8,193 letters of ASCII, refused", "a".repeat(8193)),
+        ("32,769 letters of ASCII, refused", "a".repeat(32_769)),
+        ("1,048,576 letters of ASCII, refused", "a".repeat(1 << 20)),
+        ("8,193 of U+20000, refused", "\u{20000}".repeat(8193)),
+    ] {
+        line(
+            &format!("NFKC_CASEFOLD, {name}"),
+            &format!("{} B", text.len()),
+            nanos(2_000, || {
+                black_box(over.parse(black_box(text.as_str()))).ok();
+            }),
+        );
     }
 
     println!(
