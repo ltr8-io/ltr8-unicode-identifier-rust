@@ -64,18 +64,18 @@
 //! ```
 //!
 //! ```
-//! use ltr8_unicode_identifier::{IdentifierError, Rule};
-//! fn f(error: IdentifierError) -> Option<(Rule, usize, Option<String>)> {
+//! use ltr8_unicode_identifier::{IdentifierParserError, Rule};
+//! fn f(error: IdentifierParserError) -> Option<(Rule, usize, Option<String>)> {
 //!     match error {
-//!         IdentifierError::Syntax { rule, index, value, .. } => Some((rule, index, value)),
+//!         IdentifierParserError::Syntax { rule, index, value, .. } => Some((rule, index, value)),
 //!         _ => None,
 //!     }
 //! }
 //! ```
 //!
 //! ```compile_fail,E0639
-//! use ltr8_unicode_identifier::{IdentifierError, Rule};
-//! let _ = IdentifierError::Syntax { rule: Rule::Empty, index: 0, value: None };
+//! use ltr8_unicode_identifier::{IdentifierParserError, Rule};
+//! let _ = IdentifierParserError::Syntax { rule: Rule::Empty, index: 0, value: None };
 //! ```
 //!
 //! ```
@@ -258,7 +258,7 @@ mod tables;
 mod unicode;
 
 pub use error::{
-    Constraint, IdentifierError, IncoherentProfile, ParseScriptError, ParseVersionError,
+    Constraint, IdentifierParserError, IncoherentProfile, ParseScriptError, ParseVersionError,
     ParserBuildError, Rule, Violation,
 };
 pub use joiner::joiner_permitted;

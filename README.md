@@ -18,7 +18,7 @@ Nothing is released yet.
 
 ```rust
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+    Base, Constraint, IdentifierParserError, IdentifierParser, IdentifierProfile, Normalization,
     RestrictionLevel, Rule, Script, Unicode, general_category, is_xid_start,
 };
 
@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let refused = parser.parse("user-").unwrap_err();
     assert!(matches!(
         refused,
-        IdentifierError::Syntax { rule: Rule::MedialAtEnd, index: 4, .. }
+        IdentifierParserError::Syntax { rule: Rule::MedialAtEnd, index: 4, .. }
     ));
     assert_eq!(
         refused.to_string(),
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(matches!(
         parser.parse(&"a".repeat(65)),
-        Err(IdentifierError::Constraint { constraint: Constraint::MaxLength, .. })
+        Err(IdentifierParserError::Constraint { constraint: Constraint::MaxLength, .. })
     ));
 
     // A profile answers on its own, with the place and the code point.
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `IdentifierProfile`, `IdentifierProfile::builder()`, `IdentifierProfileBuilder` | What an identifier is: `start_base`, `continue_base` (`Base::{Xid, Id, Ascii, None}`), `start_add`, `continue_add`, `medial`, `exclude`, `normalization`, and `build()`, which refuses an incoherent profile |
 | `profile.violation(text)`, `identifier_end(text, from)`, `is_start`, `is_continue`, `is_medial`, `is_identifier_character`, `adds` | What is wrong with a text as an identifier, where one that starts at a byte ends, and what a character is to the profile; the accessors of the seven parts |
 | `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, in code points, and `parse(text)` |
-| `IdentifierError`, `Violation`, `Rule`, `Constraint`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule` and `Constraint` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
+| `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule` and `Constraint` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
 | `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
 | `joiner_permitted(text, index)` | Whether the U+200C or U+200D at a byte index stands in a context that UTS #39 section 3.1.1.1 permits |
@@ -137,8 +137,10 @@ restricted and the profile does not add it.
 
 ## What it refuses
 
-A refusal of text is `IdentifierError::Syntax { rule, index, value }` or
-`IdentifierError::Constraint { constraint }`.
+A refusal of text is `IdentifierParserError::Syntax { rule, index, value }` or
+`IdentifierParserError::Constraint { constraint, bound }`, the base of the two kinds, whose `bound` is
+`Some` of the figure the length was held to, `min_length` or `max_length`, in code points, and nothing
+of the text. A later version may add a kind, so a `match` on it keeps an arm for the rest.
 
 - `rule` is one of `Empty`, `NotNormalized`, `NotStartCharacter`, `JoinerOutOfContext`,
   `MedialAfterMedial`, `NotIdentifierCharacter` and `MedialAtEnd`, and `index` the byte where the

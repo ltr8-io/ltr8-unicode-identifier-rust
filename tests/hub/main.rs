@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierError, IdentifierParser, IdentifierProfile, Normalization,
+    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
 };
 use serde_json::{Map, Value, json};
 use suite::{Answer, Asked, Case};
@@ -534,13 +534,15 @@ enum Way {
     Vector,
 }
 
-fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierError>) -> Said {
+fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierParserError>) -> Said {
     match result {
         Ok(value) => Said::Accepted(value.into_owned()),
-        Err(IdentifierError::Syntax {
+        Err(IdentifierParserError::Syntax {
             rule, index, value, ..
         }) => Said::Reason(rule.name(), index, value),
-        Err(IdentifierError::Constraint { constraint, .. }) => Said::Constraint(constraint.name()),
+        Err(IdentifierParserError::Constraint { constraint, .. }) => {
+            Said::Constraint(constraint.name())
+        }
         Err(other) => panic!("an error that the contract does not name: {other:?}"),
     }
 }

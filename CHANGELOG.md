@@ -5,6 +5,10 @@ in every port; its patch is this port's own.
 
 ## Unreleased
 
+Refs ltr8-io/ltr8-unicode-identifier#62: the enum of a refusal is `IdentifierParserError`, the base of
+a parse's two kinds, `Syntax` and `Constraint`, and was `IdentifierError`. It stays
+`#[non_exhaustive]`. `Constraint` carries `bound: Option<usize>`, the figure the length was held to.
+
 The first implementation, which the hub's issue
 [ltr8-io/ltr8-unicode-identifier#43](https://github.com/ltr8-io/ltr8-unicode-identifier/issues/43)
 asks for. It answers UAX #31's identifier characters and profiles, UAX #15's normalization forms and
