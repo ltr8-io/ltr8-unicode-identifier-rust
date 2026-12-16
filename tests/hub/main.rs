@@ -202,9 +202,11 @@ fn the_port_answers_every_case() {
     );
     assert_eq!(
         run.marked["joiners"], 110,
-        "the host has the joiners as XID_Continue, and runs them"
+        "the host has the joiners as XID_Continue: 109 of the 110 are run, and one is skipped for \
+         a lone surrogate"
     );
-    // The README lists exactly two limits, the input ceiling and the marks in a row, and the ceiling of one `max_length`.
+    // The README lists exactly two limits, the input ceiling and the marks in a row, and the
+    // ceiling of one `max_length`.
     assert_eq!(
         suite.limits,
         [
@@ -235,7 +237,8 @@ fn the_port_answers_every_case() {
     );
     assert_eq!(
         run.limits, 135,
-        "the cases refused for a limit that are run: 30 of INPUT_LENGTH and 105 of MARKS_IN_A_ROW, the other two of the first holding a lone surrogate"
+        "the cases refused for a limit that are run: 30 of INPUT_LENGTH and 105 of MARKS_IN_A_ROW; \
+         two of INPUT_LENGTH hold a lone surrogate"
     );
     assert_eq!(
         run.below_zero, 6,

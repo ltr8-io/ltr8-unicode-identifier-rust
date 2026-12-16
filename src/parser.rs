@@ -139,9 +139,8 @@ impl IdentifierParser {
     ///
     /// # Errors
     ///
-    /// [`IdentifierParserError::Limit`] for a text over the input ceiling or with more than 30 marks
-    /// in a row,
-    /// [`IdentifierParserError::Constraint`] for the value's length, and
+    /// [`IdentifierParserError::Limit`] for a text over the input ceiling or with more than 30
+    /// marks in a row, [`IdentifierParserError::Constraint`] for the value's length, and
     /// [`IdentifierParserError::Syntax`] for anything else. A byte that is part of no UTF-8
     /// character is refused as `NotStartCharacter` at 0 and as `NotIdentifierCharacter` after
     /// that, at the byte, and the refusal has no value.
@@ -229,10 +228,19 @@ fn is_mark(c: char) -> bool {
 }
 
 /// The byte where the first mark starts of the first run of more than 30 marks, where the text has
-/// one. A default ignorable that is no mark neither counts nor ends a run, since a form that removes
-/// it would join the runs on either side. Any other character ends it. One pass, and the count is
-/// of the text as written.
+/// one. A text of ASCII has none: no mark or default ignorable lies below U+00AD, so the scan is
+/// skipped for it.
 fn run_of_marks_over_the_limit(text: &str) -> Option<usize> {
+    if text.is_ascii() {
+        return None;
+    }
+    scan_for_a_run_of_marks(text)
+}
+
+/// The scan itself. A default ignorable that is no mark neither counts nor ends a run, since a
+/// form that removes it would join the runs on either side. Any other character ends it. One
+/// pass, and the count is of the text as written.
+fn scan_for_a_run_of_marks(text: &str) -> Option<usize> {
     let (mut run, mut first) = (0, 0);
     for (index, c) in text.char_indices() {
         // Nothing below U+00AD is a mark or a default ignorable: skip the lookups for most text.
@@ -251,4 +259,41 @@ fn run_of_marks_over_the_limit(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::format;
+    use alloc::string::String;
+
+    use super::{run_of_marks_over_the_limit, scan_for_a_run_of_marks};
+
+    /// The skip for a text of ASCII answers what the scan answers, which is no run.
+    #[test]
+    fn the_skip_for_ascii_is_the_answer_of_the_scan() {
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..2000 {
+            let length = (next() % 300) as usize;
+            let text: String = (0..length).map(|_| (next() % 128) as u8 as char).collect();
+            assert!(text.is_ascii());
+            assert_eq!(run_of_marks_over_the_limit(&text), None, "{text:?}");
+            assert_eq!(scan_for_a_run_of_marks(&text), None, "{text:?}");
+        }
+        for code in 0..128u8 {
+            let text = String::from(code as char).repeat(40);
+            assert_eq!(
+                run_of_marks_over_the_limit(&text),
+                scan_for_a_run_of_marks(&text)
+            );
+        }
+        // A text beyond ASCII is scanned: the skip never hides a run.
+        let text = format!("q{}", "\u{301}".repeat(31));
+        assert_eq!(run_of_marks_over_the_limit(&text), Some(1));
+    }
 }

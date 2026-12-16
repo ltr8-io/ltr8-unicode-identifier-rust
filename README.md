@@ -197,15 +197,15 @@ subpart of octets that are no UTF-8, such as `E2 82`, is one (Unicode section 3.
   reads no octet of a text that its size settles: a text of 8,192 octets or fewer is under the
   ceiling, and one of more than 32,768 is over it.
 
-Besides the lengths, the text's marks are limited: more than 30 in a row, counted in the text as it is written, is
-refused as `Limit::MarksInARow`, at the byte where the run's first mark starts, under every form,
-`None` and `AsciiCasefold` too. A mark is a code point whose `General_Category` is `Mn`, `Mc` or
-`Me`, by the version of Unicode of the tables, and so are U+FF9E and U+FF9F, which NFKC makes the
-marks U+3099 and U+309A. A default ignorable that is no mark neither counts nor ends a run, since
-`NFKC_CASEFOLD` removes it and would join the runs on either side of it. Anything else ends a run.
-The figure is that of UAX #15's Stream-Safe Text Format, and the count departs from it: the text is
-counted as written and not in its NFKD, so U+0344 is one mark, and a mark is counted by its
-category and not its combining class. The limit holds what the form puts in order to at most 63
+Besides the lengths, the text's marks are limited: more than 30 in a row, counted in the text as it
+is written, is refused as `Limit::MarksInARow`, at the byte where the run's first mark starts, under
+every form, `None` and `AsciiCasefold` too. A mark is a code point whose `General_Category` is `Mn`,
+`Mc` or `Me`, by the version of Unicode of the tables, and so are U+FF9E and U+FF9F, which NFKC
+makes the marks U+3099 and U+309A. A default ignorable that is no mark neither counts nor ends a
+run, since `NFKC_CASEFOLD` removes it and would join the runs on either side of it. Anything else
+ends a run. The figure is that of UAX #15's Stream-Safe Text Format, and the count departs from it:
+the text is counted as written and not in its NFKD, so U+0344 is one mark, and a mark is counted by
+its category and not its combining class. The limit holds what the form puts in order to at most 63
 non-starters in a row (62 under `NFKC_CASEFOLD`).
 
 The order is the input ceiling, then a byte that is no UTF-8, then the marks in a row, then the
@@ -229,38 +229,40 @@ Silicon laptop, the best of five runs.
 |---|---|---|
 | `is_xid_continue`, `general_category`, `bidi_class` | one code point | 1.6 ns |
 | `script_extensions`, `is_identifier_allowed` | one code point | 2.2 to 2.4 ns |
-| `parse` | 16 octets of ASCII, accepted or refused at the end | 55 ns |
-| `parse` | 256 code points of ASCII, the default limit | 0.73 µs |
-| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 19 µs |
-| `parse` | 2,048 code points (3,072 octets) to be composed | 32 µs |
+| `parse` | 16 octets of ASCII, accepted or refused at the end | 56 ns |
+| `parse` | 256 code points of ASCII, the default limit | 0.72 µs |
+| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 22 µs |
+| `parse` | 2,048 code points (3,072 octets) to be composed | 33 µs |
 | `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 46 µs |
 | `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 360 µs |
 | `parse`, NFKC_CASEFOLD | the same, 256 and 2,048 code points | 55 µs, 440 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
-A text that a form changes is made into its form whole before it is judged, so a refusal at byte 6
-costs what a read of the whole text does. The form is run once, into a string that grows, and the
-string is shrunk to its size before it is kept.
+The scan for marks in a row skips a text of ASCII and costs a text beyond it about 1.5 ns a code
+point. Before it, `main` measured 53 ns, 0.73 µs, 19 µs and 31 µs on the same machine, for the first
+four rows. A text that a form changes is made into its form whole before it is judged, so a refusal
+at byte 6 costs what a read of the whole text does. The form is run once, into a string that grows,
+and the string is shrunk to its size before it is kept.
 
 **At the input ceiling.** A parser puts a text of at most 8,192 code points in its form, so a read
-of that many is the dearest, and the sort of marks is the cost to measure first. No run of more
-than 30 marks reaches the form, so the slowest marks are the longest runs that do: U+1F82 and then
-30 of U+0344, again and again, each group being 63 non-starters in a row in its form. A read takes
-about 0.25 to 0.26 ms under NFC and NFKC, 0.20 to 0.21 ms under NFD and NFKD, and 0.36 ms under
-`NFKC_CASEFOLD`, and 0.03 ms with no form or `AsciiCasefold`. A letter and 30 marks of two classes
-that alternate, again and again, take 0.13 to 0.15 ms under the four forms and 0.20 ms under
-`NFKC_CASEFOLD`. The slowest text found is 8,192 U+FDFA, which is 18 characters each in NFKC: 1.4 ms
-under NFKC, 0.9 ms under NFKD and 1.7 ms under `NFKC_CASEFOLD`, 0.09 to 0.13 ms under NFC and NFD,
-and 0.05 ms or less with no form or `AsciiCasefold`. Letters of ASCII take 9 µs under the four
-forms, 0.15 ms under `NFKC_CASEFOLD`, which maps each, and 5 µs with no form: the scan for marks
-is most of that. Each figure is the best of 200 reads, with `max_length` at 2,048, so that the
-value is made and then refused for its length. A text of one letter and 8,191 marks, which was the
-slowest before the limit, is refused for its run in 16 to 19 µs under every form, since the run is
-found at the 31st mark and the rest of the time is the count of the text's code points and its
-check as UTF-8. A text over the ceiling is refused before its form is asked for, in about 13 µs for
-8,193 letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the time
-finds the index of the 8,193rd code point and no more.
+of that many is the dearest, and the sort of marks is the cost to measure first. No run of more than
+30 marks reaches the form, so the slowest marks are the longest runs that do: U+1F82 and then 30 of
+U+0344, again and again, each group being 63 non-starters in a row in its form. A read takes about
+0.24 to 0.25 ms under NFC and NFKC, 0.18 ms under NFD and NFKD, and 0.36 ms under `NFKC_CASEFOLD`,
+and 0.03 ms with no form or `AsciiCasefold`. A letter and 30 marks of two classes that alternate,
+again and again, take 0.13 ms under NFC and NFKC, 0.10 to 0.11 ms under NFD and NFKD, and 0.18 ms
+under `NFKC_CASEFOLD`. The slowest text found is 8,192 U+FDFA, which is 18 characters each in NFKC:
+1.4 ms under NFKC, 0.9 ms under NFKD and 1.7 ms under `NFKC_CASEFOLD`, 0.09 to 0.13 ms under NFC and
+NFD, and 0.05 ms or less with no form or `AsciiCasefold`. Letters of ASCII take 5 µs under the four
+forms, 0.14 ms under `NFKC_CASEFOLD`, which maps each, and 0.3 µs with no form: the scan for marks
+is skipped for a text of ASCII. Each figure is the best of 200 reads, with `max_length` at 2,048, so
+that the value is made and then refused for its length. A text of one letter and 8,191 marks, which
+was the slowest before the limit, is refused for its run in 16 to 19 µs under every form, since the
+run is found at the 31st mark and the rest of the time is the count of the text's code points and
+its check as UTF-8. A text over the ceiling is refused before its form is asked for, in about 13 µs
+for 8,193 letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the
+time finds the index of the 8,193rd code point and no more.
 
 **Time and memory where no limit reaches.** Only `parse` has a limit on a length.
 `Normalization::apply`, `profile.violation`, `skeleton`, `scripts` and the other questions take a
