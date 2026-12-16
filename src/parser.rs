@@ -122,9 +122,10 @@ impl IdentifierParser {
     ///
     /// # Errors
     ///
-    /// [`IdentifierParserError::Constraint`] for a length, and [`IdentifierParserError::Syntax`] for anything
-    /// else. A byte that is part of no UTF-8 character is refused as `NotStartCharacter` at 0 and
-    /// as `NotIdentifierCharacter` after that, at the byte, and the refusal has no value.
+    /// [`IdentifierParserError::Constraint`] for a length, and [`IdentifierParserError::Syntax`]
+    /// for anything else. A byte that is part of no UTF-8 character is refused as
+    /// `NotStartCharacter` at 0 and as `NotIdentifierCharacter` after that, at the byte, and the
+    /// refusal has no value.
     pub fn parse<'a, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'a T,

@@ -1,10 +1,10 @@
 //! The refusals: why a text is no identifier, which length a parser declines, why a profile is
 //! incoherent, and why options make no parser.
 //!
-//! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number, and
-//! never a character of what was refused, so that a program can log either. Two fields hold text,
-//! which a caller reads by name: `value` of [`IdentifierParserError::Syntax`], and the code point of a
-//! [`Violation`].
+//! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number,
+//! and never a character of what was refused, so that a program can log either. Two fields hold
+//! text, which a caller reads by name: `value` of [`IdentifierParserError::Syntax`], and the code
+//! point of a [`Violation`].
 
 use alloc::string::String;
 use alloc::vec::Vec;
