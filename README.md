@@ -268,9 +268,8 @@ under `NFKC_CASEFOLD`. The slowest text found is 8,192 U+FDFA, which is 18 chara
 NFD, and 0.05 ms or less with no form or `AsciiCasefold`. Letters of ASCII take 5 µs under the four
 forms, 0.14 ms under `NFKC_CASEFOLD`, which maps each, and 0.3 µs with no form: the scan for marks
 is skipped for a text of ASCII. Each figure is the best of 200 reads, with `max_length` at 2,048, so
-that the value is made and then refused for its length. A text of one letter and 8,191 marks, which
-was the slowest before the limit, is refused for its run in 16 to 19 µs under every form, since the
-run is found at the 31st mark and the rest of the time is the count of the text's code points and
+that the value is made and then refused for its length. A text of one letter and 8,191 marks is
+refused for its run in 16 to 19 µs under every form, since the run is found at the 31st mark and the rest of the time is the count of the text's code points and
 its check as UTF-8. A text over the ceiling is refused before its form is asked for, in about 13 µs
 for 8,193 letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the
 time finds the index of the 8,193rd code point and no more.
