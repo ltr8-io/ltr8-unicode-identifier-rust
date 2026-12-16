@@ -153,11 +153,11 @@ Each is easy to break silently; the test that holds it is named.
 - **Every case of the hub's suite runs and passes, but the 55 of `lone_surrogates`**, which the port
   declares it lacks: no `str` of Rust's holds a lone surrogate. The 296 of `octets` run, since a
   read takes bytes that are no UTF-8, and the 110 of `joiners` run, since the host has the joiners.
-  The counts are asserted by family and in all (16 files, 2,103 cases, 2,048 run), and so is the
+  The counts are asserted by family and in all (16 files, 2,211 cases, 2,156 run), and so is the
   README's table of capabilities. The README's `## The limits` lists exactly `INPUT_LENGTH`, at
   8,192, and `MARKS_IN_A_ROW`, at 30, each of `identifier`, and one ceiling of `max_length`, 2,048
   over a default of 256; each limit it lists is a `Limit` of this port, and the 32 cases of
-  `INPUT_LENGTH`, 30 of which run, and the 105 of `MARKS_IN_A_ROW`, all of which run, are refused as
+  `INPUT_LENGTH`, 30 of which run, and the 117 of `MARKS_IN_A_ROW`, all of which run, are refused as
   that limit with its figure and the index in bytes. The 6 cases that state a length below 0 run as
   refusals of the options, since a `usize` cannot hold one (`the_port_answers_every_case`). A case
   of an option that the reader does not know fails (`a_case_of_an_option_not_known_fails`), a wrong
