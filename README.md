@@ -12,7 +12,18 @@ It is the Rust port of the ltr8-unicode-identifier project, one library in sever
 hub is [ltr8-io/ltr8-unicode-identifier](https://github.com/ltr8-io/ltr8-unicode-identifier). The
 documentation of the ltr8 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+## Install
+
+```sh
+cargo add ltr8-unicode-identifier
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+ltr8-unicode-identifier = "1.1"
+```
 
 ## Use
 
@@ -339,7 +350,7 @@ by doubling, which the same test holds to tens of allocations for 100,000 marks.
 
 Rust 1.85 or later, edition 2024. The crate is `#![no_std]` and needs `alloc`, as does
 `ltr8-unicode-units`, one of its two dependencies. The other is `unicode-normalization` 0.1.26 or
-later, with the `tinyvec` it brings. A test checks both. It is not published, and has no version.
+later, with the `tinyvec` it brings. A test checks both.
 
 ## Building
 
