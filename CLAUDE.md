@@ -42,7 +42,7 @@ Five rules are the project's:
   `Refs ltr8-io/ltr8-unicode-identifier#N` and never close. No issue is opened here, and no pull
   request is taken from outside the project (`CONTRIBUTING.md`).
 - **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds the
-  released version, 1.1.0, and can be published.
+  version last agreed for release; publishing is the owner's act (Releasing).
 
 ## Build
 
