@@ -1,8 +1,6 @@
 [package]
 name = "ltr8-unicode-identifier"
-# No version is agreed, and nothing is published. The owner sets both.
-version = "0.0.0"
-publish = false
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Unicode identifiers and their security for Rust: UAX #31 profiles, UAX #15 normalization forms, and UTS #39 skeletons and restriction levels"

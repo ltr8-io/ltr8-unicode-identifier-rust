@@ -3,7 +3,7 @@
 What each version of `ltr8-unicode-identifier` changed. Its `MAJOR.MINOR` is the project's, the same
 in every port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - 2026-12-17
 
 The first release. It answers UAX #31's identifier characters and profiles, UAX #15's
 normalization forms and UTS #39's skeletons, confusable names and restriction levels, and reads an
