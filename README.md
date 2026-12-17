@@ -397,6 +397,8 @@ was read through its conformance file and not in full.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-unicode-identifier-rust/blob/main/LICENSE). The data that the tables are made of is the Unicode
-Consortium's, under the [Unicode License](https://www.unicode.org/license.txt); see
+Apache License 2.0; see
+[LICENSE](https://github.com/ltr8-io/ltr8-unicode-identifier-rust/blob/main/LICENSE).
+The data that the tables are made of is the Unicode Consortium's, under the
+[Unicode License](https://www.unicode.org/license.txt); see
 [NOTICE](https://github.com/ltr8-io/ltr8-unicode-identifier-rust/blob/main/NOTICE).
