@@ -12,7 +12,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Base, IdentifierFormat, IdentifierParserError, IdentifierProfile, Normalization,
     RestrictionLevel, Script, Unicode, bidi_class, general_category, is_xid_continue,
     joiner_permitted,
 };
@@ -84,10 +84,11 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
             .build()
             .unwrap(),
     ];
-    let parsers: Vec<IdentifierParser> = profiles
+    let formats: Vec<IdentifierFormat> = profiles
         .iter()
         .map(|profile| {
-            IdentifierParser::builder(profile.clone())
+            IdentifierFormat::builder()
+                .profile(profile.clone())
                 .max_length(512)
                 .build()
                 .unwrap()
@@ -133,13 +134,13 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     let unicode = Unicode::latest();
     let (_, allocations) = count(|| {
         for (ti, text) in texts.iter().enumerate() {
-            for (pi, parser) in parsers.iter().enumerate() {
+            for (pi, format) in formats.iter().enumerate() {
                 let _ = pi;
                 // A refusal, or a read: a text already in its form is borrowed, and its refusal
                 // makes no value and maps no index. Those that the form changes put prefixes in
                 // it to find the index, and make the value to judge: they are counted below.
                 if !changed[pi][ti] {
-                    let _ = parser.parse(text).is_ok();
+                    let _ = format.read(text).is_ok();
                 }
             }
             let Ok(text) = core::str::from_utf8(text) else {
@@ -192,7 +193,8 @@ fn what_is_kept_holds_no_more_than_its_size() {
         .normalization(Normalization::Nfkc)
         .build()
         .unwrap();
-    let parser = IdentifierParser::builder(nfkc)
+    let format = IdentifierFormat::builder()
+        .profile(nfkc)
         .max_length(2048)
         .build()
         .unwrap();
@@ -231,11 +233,11 @@ fn what_is_kept_holds_no_more_than_its_size() {
     let wide = "\u{ff21}".repeat(600);
     let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
-    let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
+    let (value, _, bytes) = keep(|| format.read(&wide).unwrap().into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
     // A refusal after a form holds no value: it keeps nothing, and its index is into the text, at
     // the '!' after 600 characters of 3 bytes. The prefix forms that find it are made and dropped.
-    let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
+    let (error, allocations, bytes) = keep(|| format.read(&format!("{wide}!")).unwrap_err());
     let IdentifierParserError::Syntax { index, .. } = error else {
         panic!("a refusal of the syntax")
     };
@@ -248,16 +250,17 @@ fn what_is_kept_holds_no_more_than_its_size() {
         (value.len(), value.capacity(), bytes),
         (19_801, 19_801, 19_801)
     );
-    let big = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .build()
-            .unwrap(),
-    )
-    .max_length(2048)
-    .build()
-    .unwrap();
-    let (error, _, bytes) = keep(|| big.parse(&long[..300]).unwrap_err());
+    let big = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::Nfkc)
+                .build()
+                .unwrap(),
+        )
+        .max_length(2048)
+        .build()
+        .unwrap();
+    let (error, _, bytes) = keep(|| big.read(&long[..300]).unwrap_err());
     assert!(matches!(error, IdentifierParserError::Syntax { .. }));
     assert_eq!(bytes, 0);
     let unicode = Unicode::latest();
@@ -316,19 +319,20 @@ fn a_long_run_of_marks_allocates_by_doubling() {
 /// to find its index, and not one for each code point: a scan of every prefix would make 8,192
 /// strings, and this is far under that.
 fn a_refusal_in_a_long_text_forms_few_prefixes() {
-    let parser = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::NfkcCasefold)
-            .build()
-            .unwrap(),
-    )
-    .max_length(2048)
-    .build()
-    .unwrap();
+    let format = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::NfkcCasefold)
+                .build()
+                .unwrap(),
+        )
+        .max_length(2048)
+        .build()
+        .unwrap();
     // One letter, 8,190 soft hyphens that the form deletes, and the character refused.
     let text = format!("A{}!", "\u{AD}".repeat(8190));
     assert_eq!(text.chars().count(), 8192);
-    let (error, allocations) = count(|| parser.parse(&text).unwrap_err());
+    let (error, allocations) = count(|| format.read(&text).unwrap_err());
     let IdentifierParserError::Syntax { index, .. } = error else {
         panic!("a refusal of the syntax")
     };

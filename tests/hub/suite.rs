@@ -29,7 +29,7 @@ pub enum Asked {
     Octets(Vec<u8>),
     /// A text that holds a lone surrogate, which no text of Rust's does: its code points.
     LoneSurrogates(Vec<u64>),
-    /// Nothing but to make the parser.
+    /// Nothing but to make the format.
     Options,
 }
 

@@ -1,14 +1,15 @@
-//! The parser's lengths, its options, and octets that are no UTF-8, past what the suite states.
+//! The format's lengths, its options, and octets that are no UTF-8, past what the suite states.
 
 use std::borrow::Cow;
 
 use ltr8_unicode_identifier::{
-    Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit, Normalization,
+    Constraint, IdentifierFormat, IdentifierParserError, IdentifierProfile, Limit, Normalization,
     ParserBuildError, Rule,
 };
 
-fn parser() -> IdentifierParser {
-    IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+fn format() -> IdentifierFormat {
+    IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .build()
         .unwrap()
 }
@@ -22,12 +23,12 @@ fn syntax(error: IdentifierParserError) -> (Rule, usize) {
 
 fn constraint(error: IdentifierParserError) -> Constraint {
     match error {
-        IdentifierParserError::Constraint { constraint, .. } => constraint,
+        IdentifierParserError::Length { constraint, .. } => constraint,
         other => panic!("{other:?} is no refusal of a length"),
     }
 }
 
-fn limit(error: IdentifierParserError) -> (Limit, i64, usize) {
+fn limit(error: IdentifierParserError) -> (Limit, u64, usize) {
     match error {
         IdentifierParserError::Limit {
             limit,
@@ -43,15 +44,15 @@ fn limit(error: IdentifierParserError) -> (Limit, i64, usize) {
 /// upper bound, and it is judged after the text is read and put in its form.
 #[test]
 fn the_lengths_are_of_code_points_and_judged_on_the_value() {
-    let parser = parser();
-    assert_eq!((parser.min_length(), parser.max_length()), (0, 256));
+    let format = format();
+    assert_eq!((format.min_length(), format.max_length()), (0, 256));
     // At the limit, one under and one over, whatever the character's octets. The text is of 1-,
     // 2-, 3- and 4-octet characters that start an identifier alone, and then of ill-formed
     // subparts that are refused for their place and never for their length until they pass it.
     for character in ["a", "\u{e9}", "\u{4e00}", "\u{20000}"] {
         for (count, expected) in [(255, None), (256, None), (257, Some(Constraint::MaxLength))] {
             let text = character.repeat(count);
-            let result = parser.parse(&text);
+            let result = format.read(&text);
             match expected {
                 None => assert!(result.is_ok(), "{character:?} x {count}"),
                 Some(wanted) => {
@@ -70,7 +71,7 @@ fn the_lengths_are_of_code_points_and_judged_on_the_value() {
     for subpart in [&[0xE2u8, 0x82][..], &[0xF0, 0x9F, 0x98][..], &[0x80][..]] {
         let octets = |count: usize| [&b"a"[..], &subpart.repeat(count)[..]].concat();
         for count in [254, 255, 256, 257] {
-            let fault = syntax(parser.parse(&octets(count)).unwrap_err());
+            let fault = syntax(format.read(&octets(count)).unwrap_err());
             assert_eq!(
                 (fault.0, fault.1),
                 (Rule::NotIdentifierCharacter, 1),
@@ -81,44 +82,46 @@ fn the_lengths_are_of_code_points_and_judged_on_the_value() {
     // A fault in octets is refused before the length of the text that would be.
     let mut octets = vec![b'a'; 300];
     octets[10] = 0xFF;
-    assert_eq!(syntax(parser.parse(&octets).unwrap_err()).1, 10);
+    assert_eq!(syntax(format.read(&octets).unwrap_err()).1, 10);
     // A value that is too long is refused for it, whatever else is wrong with it.
     assert_eq!(
-        constraint(parser.parse(&"1".repeat(300)).unwrap_err()),
+        constraint(format.read(&"1".repeat(300)).unwrap_err()),
         Constraint::MaxLength
     );
     // The minimum is judged before the maximum, and before an empty text is, in code points: two
     // characters of four octets each are two.
-    let at_least = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+    let at_least = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .min_length(3)
         .build()
         .unwrap();
     assert_eq!(
-        constraint(at_least.parse("").unwrap_err()),
+        constraint(at_least.read("").unwrap_err()),
         Constraint::MinLength
     );
-    assert_eq!(syntax(at_least.parse(&b"1\xFF"[..]).unwrap_err()).1, 1);
+    assert_eq!(syntax(at_least.read(&b"1\xFF"[..]).unwrap_err()).1, 1);
     assert_eq!(
-        constraint(at_least.parse("\u{20000}\u{20000}").unwrap_err()),
+        constraint(at_least.read("\u{20000}\u{20000}").unwrap_err()),
         Constraint::MinLength
     );
-    assert_eq!(syntax(at_least.parse(&b"a\xE2\x82"[..]).unwrap_err()).1, 1);
-    assert!(at_least.parse("abc").is_ok());
-    assert!(at_least.parse("\u{20000}\u{20000}\u{20000}").is_ok());
-    assert!(at_least.parse("a\u{20000}\u{20000}").is_ok());
+    assert_eq!(syntax(at_least.read(&b"a\xE2\x82"[..]).unwrap_err()).1, 1);
+    assert!(at_least.read("abc").is_ok());
+    assert!(at_least.read("\u{20000}\u{20000}\u{20000}").is_ok());
+    assert!(at_least.read("a\u{20000}\u{20000}").is_ok());
     assert_eq!(
-        syntax(at_least.parse(&b"a\xE2\x82\xF0\x9F\x98"[..]).unwrap_err()).1,
+        syntax(at_least.read(&b"a\xE2\x82\xF0\x9F\x98"[..]).unwrap_err()).1,
         1
     );
     // A minimum is held at, one under and one over, as a maximum is, whatever the octets.
     for character in ["a", "\u{e9}", "\u{4e00}", "\u{20000}"] {
-        let at_least = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+        let at_least = IdentifierFormat::builder()
+            .profile(IdentifierProfile::builder().build().unwrap())
             .min_length(4)
             .build()
             .unwrap();
         for (count, short) in [(3, true), (4, false), (5, false)] {
             let text = character.repeat(count);
-            let result = at_least.parse(&text);
+            let result = at_least.read(&text);
             if short {
                 assert_eq!(
                     constraint(result.unwrap_err()),
@@ -132,58 +135,62 @@ fn the_lengths_are_of_code_points_and_judged_on_the_value() {
     }
     // The length is of the value: a form that shortens the text brings it under. `a` and U+0301
     // are two code points, and the one that NFC makes of them is one.
-    let shortening = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+    let shortening = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .max_length(1)
         .build()
         .unwrap();
-    assert!(shortening.parse("\u{e1}").is_ok());
-    assert_eq!(shortening.parse("a\u{301}").unwrap(), "\u{e1}");
+    assert!(shortening.read("\u{e1}").is_ok());
+    assert_eq!(shortening.read("a\u{301}").unwrap(), "\u{e1}");
     assert_eq!(
-        constraint(shortening.parse("ab").unwrap_err()),
+        constraint(shortening.read("ab").unwrap_err()),
         Constraint::MaxLength
     );
-    let two = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+    let two = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .min_length(2)
         .build()
         .unwrap();
     assert_eq!(
-        constraint(two.parse("a\u{301}").unwrap_err()),
+        constraint(two.read("a\u{301}").unwrap_err()),
         Constraint::MinLength
     );
     // And a form that lengthens it takes it over: U+FDFA is eighteen code points in NFKC.
-    let lengthening = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .build()
-            .unwrap(),
-    )
-    .max_length(17)
-    .build()
-    .unwrap();
+    let lengthening = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::Nfkc)
+                .build()
+                .unwrap(),
+        )
+        .max_length(17)
+        .build()
+        .unwrap();
     assert_eq!(
-        constraint(lengthening.parse("\u{fdfa}").unwrap_err()),
+        constraint(lengthening.read("\u{fdfa}").unwrap_err()),
         Constraint::MaxLength
     );
     // A value that no character is left of is refused for `min_length` where it is above 0, and
     // for `EMPTY` otherwise.
-    let casefold = |min: usize| {
-        IdentifierParser::builder(
-            IdentifierProfile::builder()
-                .normalization(Normalization::NfkcCasefold)
-                .build()
-                .unwrap(),
-        )
-        .min_length(min)
-        .build()
-        .unwrap()
+    let casefold = |min: u64| {
+        IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(Normalization::NfkcCasefold)
+                    .build()
+                    .unwrap(),
+            )
+            .min_length(min)
+            .build()
+            .unwrap()
     };
     let hyphens = "\u{ad}".repeat(128);
     assert_eq!(
-        constraint(casefold(1).parse(&hyphens).unwrap_err()),
+        constraint(casefold(1).read(&hyphens).unwrap_err()),
         Constraint::MinLength
     );
     assert_eq!(
-        syntax(casefold(0).parse(&hyphens).unwrap_err()),
+        syntax(casefold(0).read(&hyphens).unwrap_err()),
         (Rule::Empty, 0)
     );
 }
@@ -192,40 +199,41 @@ fn the_lengths_are_of_code_points_and_judged_on_the_value() {
 /// that no option moves, first of everything, at the 8,193rd code point.
 #[test]
 fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
-    let make = |form: Normalization, max_length: usize| {
-        IdentifierParser::builder(
-            IdentifierProfile::builder()
-                .normalization(form)
-                .build()
-                .unwrap(),
-        )
-        .max_length(max_length)
-        .build()
-        .unwrap()
+    let make = |form: Normalization, max_length: u64| {
+        IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .max_length(max_length)
+            .build()
+            .unwrap()
     };
     // The figure is the library's, and no `max_length` moves it.
     for max_length in [1, 256, 2048] {
-        let parser = make(Normalization::None, max_length);
-        let at = limit(parser.parse(&"a".repeat(8193)).unwrap_err());
+        let format = make(Normalization::None, max_length);
+        let at = limit(format.read(&"a".repeat(8193)).unwrap_err());
         assert_eq!(at, (Limit::InputLength, 8192, 8192), "{max_length}");
     }
     // A text of 8,192 code points is not over it, and is judged as any other: refused for the
     // value's length, and not for the ceiling.
-    let parser = make(Normalization::None, 2048);
+    let format = make(Normalization::None, 2048);
     assert_eq!(
-        constraint(parser.parse(&"a".repeat(8192)).unwrap_err()),
+        constraint(format.read(&"a".repeat(8192)).unwrap_err()),
         Constraint::MaxLength
     );
     // The index is where the 8,193rd code point starts, in bytes, whatever the characters.
     for (character, width) in [("a", 1), ("\u{e9}", 2), ("\u{4e00}", 3), ("\u{20000}", 4)] {
         let text = character.repeat(8193);
-        let error = parser.parse(&text).unwrap_err();
+        let error = format.read(&text).unwrap_err();
         assert_eq!(limit(error), (Limit::InputLength, 8192, 8192 * width));
         let text = character.repeat(8192);
         assert!(
             matches!(
-                parser.parse(&text),
-                Err(IdentifierParserError::Constraint { .. })
+                format.read(&text),
+                Err(IdentifierParserError::Length { .. })
             ),
             "{character:?}"
         );
@@ -233,33 +241,33 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
     // The cheap counts agree with the exact ones at the cut-offs of the sizes: 8,192 octets and
     // under are under the ceiling, and over 32,768 octets are over it.
     assert!(matches!(
-        parser.parse(&"a".repeat(8192)),
-        Err(IdentifierParserError::Constraint { .. })
+        format.read(&"a".repeat(8192)),
+        Err(IdentifierParserError::Length { .. })
     ));
     let long = "\u{20000}".repeat(8192);
     assert_eq!(long.len(), 32768);
     assert!(matches!(
-        parser.parse(&long),
-        Err(IdentifierParserError::Constraint { .. })
+        format.read(&long),
+        Err(IdentifierParserError::Length { .. })
     ));
     assert_eq!(
-        limit(parser.parse(&format!("{long}a")).unwrap_err()),
+        limit(format.read(&format!("{long}a")).unwrap_err()),
         (Limit::InputLength, 8192, 32768)
     );
-    assert_eq!(limit(parser.parse(&"a".repeat(32769)).unwrap_err()).2, 8192);
+    assert_eq!(limit(format.read(&"a".repeat(32769)).unwrap_err()).2, 8192);
     // It counts the text and not the value: 8,191 soft hyphens and a letter are read under
     // `NFKC_CASEFOLD`, which leaves one code point, and 8,192 and a letter are a limit.
     let casefold = make(Normalization::NfkcCasefold, 256);
     assert_eq!(
         casefold
-            .parse(&format!("{}a", "\u{ad}".repeat(8191)))
+            .read(&format!("{}a", "\u{ad}".repeat(8191)))
             .unwrap(),
         "a"
     );
     assert_eq!(
         limit(
             casefold
-                .parse(&format!("{}a", "\u{ad}".repeat(8192)))
+                .read(&format!("{}a", "\u{ad}".repeat(8192)))
                 .unwrap_err()
         ),
         (Limit::InputLength, 8192, 16384)
@@ -267,14 +275,9 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
     // It is judged before octets that are no UTF-8, and before everything the profile refuses.
     let mut octets = vec![b'a'; 8193];
     octets[5] = 0xFF;
-    assert_eq!(limit(parser.parse(&octets).unwrap_err()).2, 8192);
+    assert_eq!(limit(format.read(&octets).unwrap_err()).2, 8192);
     assert_eq!(
-        limit(
-            parser
-                .parse(&format!("1-{}", "!".repeat(8191)))
-                .unwrap_err()
-        )
-        .2,
+        limit(format.read(&format!("1-{}", "!".repeat(8191))).unwrap_err()).2,
         8192
     );
     // In octets the 8,193rd code point may be a maximal subpart of a sequence, and each counts one.
@@ -282,20 +285,20 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
         let mut octets = vec![b'a'; 8192];
         octets.extend_from_slice(subpart);
         assert_eq!(
-            limit(parser.parse(&octets).unwrap_err()),
+            limit(format.read(&octets).unwrap_err()),
             (Limit::InputLength, 8192, 8192),
             "{subpart:?}"
         );
         // 8,192 of them are 8,192 code points, and no more, and are refused for their place.
         let octets = subpart.repeat(8192);
         assert_eq!(
-            syntax(parser.parse(&octets).unwrap_err()),
+            syntax(format.read(&octets).unwrap_err()),
             (Rule::NotStartCharacter, 0),
             "{subpart:?}"
         );
         let octets = subpart.repeat(8193);
         assert_eq!(
-            limit(parser.parse(&octets).unwrap_err()),
+            limit(format.read(&octets).unwrap_err()),
             (Limit::InputLength, 8192, 8192 * subpart.len()),
             "{subpart:?}"
         );
@@ -305,7 +308,7 @@ fn a_text_over_the_input_ceiling_is_a_limit_judged_first() {
     octets.extend_from_slice(&[0xF0, 0xA0]);
     octets.push(b'a');
     assert_eq!(
-        limit(parser.parse(&octets).unwrap_err()),
+        limit(format.read(&octets).unwrap_err()),
         (Limit::InputLength, 8192, 8191 * 4 + 2)
     );
 }
@@ -325,22 +328,23 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
         Normalization::AsciiCasefold,
     ];
     let make = |form: Normalization| {
-        IdentifierParser::builder(
-            IdentifierProfile::builder()
-                .normalization(form)
-                .build()
-                .unwrap(),
-        )
-        .max_length(2048)
-        .build()
-        .unwrap()
+        IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .max_length(2048)
+            .build()
+            .unwrap()
     };
     for form in forms {
-        let parser = make(form);
-        let refused = |text: &str| limit(parser.parse(text).unwrap_err());
+        let format = make(form);
+        let refused = |text: &str| limit(format.read(text).unwrap_err());
         let marks = |count: usize| format!("q{}", "\u{301}".repeat(count));
         // 30 are read, and 31 are refused at the first of them, in bytes.
-        assert!(parser.parse(&marks(30)).is_ok(), "{form:?}");
+        assert!(format.read(&marks(30)).is_ok(), "{form:?}");
         assert_eq!(refused(&marks(31)), (Limit::MarksInARow, 30, 1), "{form:?}");
         assert_eq!(
             refused(&format!("\u{e9}b{}", "\u{903}".repeat(31))),
@@ -368,7 +372,7 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
         );
         // A starter ends a run, and so does a letter that is no mark.
         let two = format!("{}q{}", marks(30), "\u{301}".repeat(30));
-        assert!(parser.parse(&two).is_ok(), "{form:?}");
+        assert!(format.read(&two).is_ok(), "{form:?}");
         // A default ignorable that is no mark neither counts nor ends a run.
         assert_eq!(
             refused(&format!(
@@ -402,7 +406,7 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
         // The count is of the text as written: 30 of U+0344, which are 60 non-starters in NFD, are
         // read, and a form that removes marks does not shorten a run.
         assert!(
-            parser.parse(&format!("q{}", "\u{344}".repeat(30))).is_ok(),
+            format.read(&format!("q{}", "\u{344}".repeat(30))).is_ok(),
             "{form:?}"
         );
         // The ceiling is first, and a byte that is no UTF-8 is before the marks.
@@ -414,25 +418,26 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
         let mut octets = marks(31).into_bytes();
         octets.push(0xFF);
         assert_eq!(
-            syntax(parser.parse(&octets).unwrap_err()),
+            syntax(format.read(&octets).unwrap_err()),
             (Rule::NotIdentifierCharacter, octets.len() - 1),
             "{form:?}"
         );
         // The marks are before the length of the value and the profile.
-        let strict = IdentifierParser::builder(
-            IdentifierProfile::builder()
-                .normalization(form)
-                .build()
-                .unwrap(),
-        )
-        .min_length(2000)
-        .max_length(2000)
-        .build()
-        .unwrap();
+        let strict = IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .min_length(2000)
+            .max_length(2000)
+            .build()
+            .unwrap();
         assert_eq!(
             limit(
                 strict
-                    .parse(&format!("1{}", "\u{301}".repeat(31)))
+                    .read(&format!("1{}", "\u{301}".repeat(31)))
                     .unwrap_err()
             ),
             (Limit::MarksInARow, 30, 1),
@@ -442,9 +447,10 @@ fn more_than_thirty_marks_in_a_row_is_a_limit_judged_before_the_form() {
 }
 
 #[test]
-fn the_options_that_make_no_parser() {
-    let make = |min: Option<usize>, max: Option<usize>| {
-        let mut builder = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap());
+fn the_options_that_make_no_format() {
+    let make = |min: Option<u64>, max: Option<u64>| {
+        let mut builder =
+            IdentifierFormat::builder().profile(IdentifierProfile::builder().build().unwrap());
         if let Some(min) = min {
             builder = builder.min_length(min);
         }
@@ -479,7 +485,7 @@ fn the_options_that_make_no_parser() {
         Err(ParserBuildError::MaxLengthOutOfRange)
     );
     assert_eq!(
-        make(Some(usize::MAX), Some(usize::MAX)),
+        make(Some(u64::MAX), Some(u64::MAX)),
         Err(ParserBuildError::MaxLengthOutOfRange)
     );
 }
@@ -516,7 +522,7 @@ fn first_fault(octets: &[u8]) -> Option<usize> {
 
 #[test]
 fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
-    let parser = parser();
+    let format = format();
     let mut refused = 0;
     for octet in 0..=255u8 {
         for text in [
@@ -533,7 +539,7 @@ fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
             let Some(fault) = first_fault(&text) else {
                 continue;
             };
-            let (rule, index) = syntax(parser.parse(&text).unwrap_err());
+            let (rule, index) = syntax(format.read(&text).unwrap_err());
             assert_eq!(index, fault, "{text:02X?}");
             assert_eq!(
                 rule,
@@ -550,15 +556,15 @@ fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
     // Every way in agrees: a slice, a vector, an array, a string's bytes.
     let octets = *b"ab\xC3";
     assert_eq!(
-        parser.parse(&octets).unwrap_err(),
-        parser.parse(&octets[..]).unwrap_err()
+        format.read(&octets).unwrap_err(),
+        format.read(&octets[..]).unwrap_err()
     );
     assert_eq!(
-        parser.parse(&octets).unwrap_err(),
-        parser.parse(&octets.to_vec()).unwrap_err()
+        format.read(&octets).unwrap_err(),
+        format.read(&octets.to_vec()).unwrap_err()
     );
-    assert_eq!(parser.parse("abc").unwrap(), parser.parse(b"abc").unwrap());
-    assert_eq!(parser.parse(&String::from("abc")).unwrap(), "abc");
+    assert_eq!(format.read("abc").unwrap(), format.read(b"abc").unwrap());
+    assert_eq!(format.read(&String::from("abc")).unwrap(), "abc");
     // Surrogates and overlong forms are no UTF-8.
     for text in [
         &b"a\xED\xA0\x80"[..],
@@ -566,36 +572,127 @@ fn every_octet_in_every_place_is_read_as_a_decoder_of_the_standard_does() {
         b"a\xF4\x90\x80\x80",
         b"a\xF8\x88\x80\x80\x80",
     ] {
-        assert_eq!(syntax(parser.parse(text).unwrap_err()).1, 1);
+        assert_eq!(syntax(format.read(text).unwrap_err()).1, 1);
     }
 }
 
 #[test]
 fn a_text_that_is_in_its_form_is_borrowed_and_one_that_is_not_is_owned() {
-    let parser = parser();
-    assert!(matches!(parser.parse("abc").unwrap(), Cow::Borrowed("abc")));
-    assert!(matches!(parser.parse("e\u{301}x").unwrap(), Cow::Owned(_)));
-    assert_eq!(parser.parse("e\u{301}x").unwrap(), "\u{e9}x");
+    let format = format();
+    assert!(matches!(format.read("abc").unwrap(), Cow::Borrowed("abc")));
+    assert!(matches!(format.read("e\u{301}x").unwrap(), Cow::Owned(_)));
+    assert_eq!(format.read("e\u{301}x").unwrap(), "\u{e9}x");
     // A text that is refused after its form changed it is refused at the character written whose
     // form holds the one refused: U+0301 composes with `e`, and is refused at the `-` after it.
-    let (rule, index) = syntax(parser.parse("e\u{301}-").unwrap_err());
+    let (rule, index) = syntax(format.read("e\u{301}-").unwrap_err());
     assert_eq!((rule, index), (Rule::NotIdentifierCharacter, 3));
     // And a text that is refused in its form is refused at the character, as it stands.
-    let (_, index) = syntax(parser.parse("\u{e9}-").unwrap_err());
+    let (_, index) = syntax(format.read("\u{e9}-").unwrap_err());
     assert_eq!(index, 2);
     // An empty text, and a text that a form empties, are refused for it, at 0.
-    assert_eq!(syntax(parser.parse("").unwrap_err()), (Rule::Empty, 0));
-    let casefold = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::NfkcCasefold)
-            .build()
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
+    assert_eq!(syntax(format.read("").unwrap_err()), (Rule::Empty, 0));
+    let casefold = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::NfkcCasefold)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
     assert_eq!(
-        syntax(casefold.parse("\u{ad}").unwrap_err()),
+        syntax(casefold.read("\u{ad}").unwrap_err()),
         (Rule::Empty, 0)
     );
-    assert_eq!(casefold.parse("A\u{2065}b").unwrap(), "ab");
+    assert_eq!(casefold.read("A\u{2065}b").unwrap(), "ab");
+}
+
+/// The format of no option set is the default, and two formats are equal by what is in force.
+#[test]
+fn the_default_is_the_format_of_no_option_set() {
+    let default = IdentifierFormat::default();
+    assert_eq!(IdentifierFormat::builder().build(), Ok(default.clone()));
+    assert_eq!(
+        IdentifierFormat::builder()
+            .min_length(0)
+            .max_length(256)
+            .profile(IdentifierProfile::default())
+            .build(),
+        Ok(default.clone())
+    );
+    assert_eq!(
+        (default.min_length(), default.max_length()),
+        (0, 256),
+        "the lengths in force"
+    );
+    assert_eq!(default.profile(), &IdentifierProfile::default());
+}
+
+/// `read_str` answers the text as given, borrowed, and `read` the value; `read_value` hands both.
+#[test]
+fn each_read_answers_what_it_names() {
+    let format = IdentifierFormat::default();
+    let text = "cafe\u{301}";
+    assert_eq!(format.read(text), Ok(Cow::Owned("caf\u{e9}".to_owned())));
+    let given = format.read_str(text).unwrap();
+    assert!(core::ptr::eq(given, text), "the text itself, borrowed");
+    assert_eq!(
+        format.read_value(text, |given, value| (given.len(), value.into_owned())),
+        Ok((6, "caf\u{e9}".to_owned()))
+    );
+    assert_eq!(format.try_read_str("1a"), None);
+    assert_eq!(
+        format.try_read_value("1a", |_, _| unreachable!()),
+        None::<()>
+    );
+    assert!(format.is_valid(b"abc") && !format.is_valid(b"a\xffc"));
+    // A range of a larger text is a slice of it, and the index is from the slice's start.
+    let larger = "x y-";
+    let format = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().medial("-").build().unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(
+        syntax(format.read(&larger[2..]).unwrap_err()),
+        (Rule::MedialAtEnd, 1)
+    );
+}
+
+/// A write appends the text as given, to a `String` or a `Vec<u8>`, or refuses it with the error
+/// a read gives and appends nothing.
+#[test]
+fn a_write_appends_the_text_as_given_or_refuses_it_as_a_read_does() {
+    let format = IdentifierFormat::default();
+    let mut string = String::from("<");
+    format.write_str(&mut string, "cafe\u{301}").unwrap();
+    assert_eq!(string, "<cafe\u{301}", "as given, and not in its form");
+    let mut vector = Vec::new();
+    format.write_str(&mut vector, "name").unwrap();
+    assert_eq!(vector, b"name");
+    for text in ["", "1a", "a-", &"a".repeat(257), &"a".repeat(8193)] {
+        let mut sink = String::from("<");
+        assert_eq!(
+            format.write_str(&mut sink, text),
+            Err(format.read(text).unwrap_err())
+        );
+        assert_eq!(sink, "<");
+        assert!(!format.is_writable_str(text));
+    }
+    assert!(format.is_writable_str("name"));
+}
+
+/// The value a read answers is not always one that a write takes: a form may make more marks in
+/// a row than the text had, and the limit is of the text as it is written.
+#[test]
+fn a_value_whose_form_has_more_marks_in_a_row_is_not_written() {
+    let format = IdentifierFormat::default();
+    // U+0344 is one mark, and two in NFC: 30 of them are 60.
+    let text = format!("b{}", "\u{344}".repeat(30));
+    let value = format.read(&text).unwrap();
+    assert_eq!(value.chars().count(), 61);
+    assert_eq!(
+        limit(format.write_str(&mut String::new(), &value).unwrap_err()),
+        (Limit::MarksInARow, 30, 1)
+    );
+    format.write_str(&mut String::new(), &text).unwrap();
 }

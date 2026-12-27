@@ -168,10 +168,10 @@ def answers(loaded, tools):
         constraint="min_length" if c["refused"]["constraint"] == "max_length" else "max_length")
     plant("constraint max", lambda c: text(c) and constraint(c) and c["refused"]["constraint"] == "max_length", other_constraint)
     plant("constraint min", lambda c: text(c) and constraint(c) and c["refused"]["constraint"] == "min_length", other_constraint)
-    # The options: that make no parser, said to make one, and the reverse.
-    plant("options said to make a parser", is_options,
+    # The options: that make no format, said to make one, and the reverse.
+    plant("options said to make a format", is_options,
           lambda c: (c.pop("refused"), c.update(input="a", accepted="a")))
-    plant("options that make a parser, said to make none", lambda c: text(c) and accepted(c) and c.get("options"),
+    plant("options that make a format, said to make none", lambda c: text(c) and accepted(c) and c.get("options"),
           lambda c: (c.pop("accepted"), c.pop("input"), c.update(refused={"options": True})))
     plant("the options of a refusal, taken away", lambda c: reason(c) and text(c) and "medial" in c.get("options", {})
           and c["refused"]["reason"] in ("MEDIAL_AT_END", "MEDIAL_AFTER_MEDIAL"),

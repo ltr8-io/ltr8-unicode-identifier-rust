@@ -1,5 +1,5 @@
-//! The refusals: why a text is no identifier, which length a parser declines, which limit a text
-//! passes, why a profile is incoherent, and why options make no parser.
+//! The refusals: why a text is no identifier, which length a format declines, which limit a text
+//! passes, why a profile is incoherent, and why options make no format.
 //!
 //! No message and no `Debug` holds a text: they have the rule, the index of a byte and a number,
 //! and never a character of what was refused, so that a program can log either. One field holds a
@@ -174,15 +174,15 @@ impl fmt::Debug for IncoherentProfile {
 
 impl core::error::Error for IncoherentProfile {}
 
-/// The option of a parser that a value breaks: a length, in code points.
+/// The option of a format that a value breaks: a length, in code points.
 ///
 /// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
-    /// The value is shorter than the parser's `min_length`.
+    /// The value is shorter than the format's `min_length`.
     MinLength,
-    /// The value is longer than the parser's `max_length`.
+    /// The value is longer than the format's `max_length`.
     MaxLength,
 }
 
@@ -235,11 +235,12 @@ impl fmt::Display for Limit {
     }
 }
 
-/// Why a parser refuses a text.
+/// Why a format refuses a text, in a read or in a write.
 ///
-/// A `Syntax` error says that the text is no identifier of the profile, a `Constraint` error that
-/// the parser declines the value's length, and a `Limit` error that the text is more than the
-/// library reads, which no option moves. None is a kind of another.
+/// A `Syntax` error says that the text is no identifier of the profile, a `Length` error that the
+/// format declines the value's length, and a `Limit` error that the text is more than the library
+/// reads, which no option moves. None is a kind of another. A caller that wants an error of its
+/// own makes it from this one, with `map_err` at the call, where it holds the text.
 ///
 /// **It holds nothing of the text.** `Display` and `Debug` give the rule and the index, the
 /// constraint, or the limit, and never a character, so a program can log the error. A `Syntax`
@@ -262,12 +263,14 @@ pub enum IdentifierParserError {
     },
     /// The length of the value is declined.
     #[non_exhaustive]
-    Constraint {
+    Length {
         /// Which length.
         constraint: Constraint,
+        /// The value's length, in code points, after the form.
+        count: u64,
         /// The figure the length was held to, in code points: `min_length` or `max_length`. It is
         /// the option's figure, and nothing of the text.
-        bound: Option<usize>,
+        bound: u64,
     },
     /// The text passes a limit that no option moves.
     #[non_exhaustive]
@@ -276,7 +279,7 @@ pub enum IdentifierParserError {
         limit: Limit,
         /// The figure of the limit: 8,192 code points, or 30 marks. It is the library's figure, and
         /// nothing of the text.
-        bound: i64,
+        bound: u64,
         /// In bytes from the start of the text: where the 8,193rd code point starts, or where the
         /// run's first mark starts. No form has been put on the text, so it is the caller's own.
         index: usize,
@@ -293,9 +296,17 @@ impl fmt::Display for IdentifierParserError {
                     rule.words()
                 )
             }
-            IdentifierParserError::Constraint { constraint, .. } => match constraint {
-                Constraint::MinLength => f.write_str("shorter than min_length, in code points"),
-                Constraint::MaxLength => f.write_str("longer than max_length, in code points"),
+            IdentifierParserError::Length {
+                constraint,
+                count,
+                bound,
+            } => match constraint {
+                Constraint::MinLength => {
+                    write!(f, "{count} code points, shorter than min_length, {bound}")
+                }
+                Constraint::MaxLength => {
+                    write!(f, "{count} code points, longer than max_length, {bound}")
+                }
             },
             IdentifierParserError::Limit { limit, index, .. } => match limit {
                 Limit::InputLength => write!(
@@ -319,9 +330,14 @@ impl fmt::Debug for IdentifierParserError {
                 .field("rule", rule)
                 .field("index", index)
                 .finish(),
-            IdentifierParserError::Constraint { constraint, bound } => f
-                .debug_struct("Constraint")
+            IdentifierParserError::Length {
+                constraint,
+                count,
+                bound,
+            } => f
+                .debug_struct("Length")
                 .field("constraint", constraint)
+                .field("count", count)
                 .field("bound", bound)
                 .finish(),
             IdentifierParserError::Limit {
@@ -340,7 +356,7 @@ impl fmt::Debug for IdentifierParserError {
 
 impl core::error::Error for IdentifierParserError {}
 
-/// Why options make no parser.
+/// Why options make no format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ParserBuildError {

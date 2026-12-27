@@ -1,6 +1,6 @@
 //! A program that asks every question of the library, for the size of every table.
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel, Script, Unicode,
+    Base, IdentifierFormat, IdentifierProfile, Normalization, RestrictionLevel, Script, Unicode,
     UnicodeVersion, bidi_class, general_category, is_default_ignorable, is_id_continue,
     is_id_start, is_pattern_whitespace, is_virama, is_whitespace, is_xid_continue, is_xid_start,
     joiner_permitted, joining_type,
@@ -13,8 +13,11 @@ fn main() {
         .normalization(Normalization::NfkcCasefold)
         .build()
         .unwrap();
-    let parser = IdentifierParser::builder(profile.clone()).build().unwrap();
-    println!("{:?}", parser.parse(&text).map(|v| v.len()));
+    let format = IdentifierFormat::builder()
+        .profile(profile.clone())
+        .build()
+        .unwrap();
+    println!("{:?}", format.read(&text).map(|v| v.len()));
     for c in text.chars() {
         println!(
             "{:?}",

@@ -4,9 +4,9 @@
 the identifier characters of [UAX #31](https://www.unicode.org/reports/tr31/), the normalization
 forms of [UAX #15](https://www.unicode.org/reports/tr15/), and the profiles, skeletons and
 restriction levels of [UTS #39](https://www.unicode.org/reports/tr39/), and it reads an identifier
-with a parser that refuses a text with a reason and a place. It needs no standard library, uses no
-`unsafe`, and has two dependencies: `ltr8-unicode-units`, of the ltr8 family, which counts a
-parser's lengths in code points, and `unicode-normalization`, for the forms.
+with a format that refuses a text with a reason and a place, and writes one. It needs no standard
+library, uses no `unsafe`, and has two dependencies: `ltr8-unicode-units`, of the ltr8 family, which
+counts a format's lengths in code points, and `unicode-normalization`, for the forms.
 
 It is the Rust port of the ltr8-unicode-identifier project, one library in several languages, whose
 hub is [ltr8-io/ltr8-unicode-identifier](https://github.com/ltr8-io/ltr8-unicode-identifier). The
@@ -29,7 +29,7 @@ ltr8-unicode-identifier = "1.1"
 
 ```rust
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Base, Constraint, IdentifierFormat, IdentifierParserError, IdentifierProfile, Normalization,
     RestrictionLevel, Rule, Script, Unicode, general_category, is_xid_start,
 };
 
@@ -37,16 +37,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A profile says what an identifier is. This one is the default, XID and NFC, with `-` between
     // two parts, as in `user-name`.
     let profile = IdentifierProfile::builder().medial("-").build()?;
-    let parser = IdentifierParser::builder(profile.clone()).max_length(64).build()?;
+    let format = IdentifierFormat::builder().profile(profile.clone()).max_length(64).build()?;
 
     // A text in its form is read as it is, borrowed. One that is not is made into the form.
-    assert_eq!(parser.parse("user-name")?, "user-name");
-    assert_eq!(parser.parse("cafe\u{301}")?, "caf\u{e9}");
+    assert_eq!(format.read("user-name")?, "user-name");
+    assert_eq!(format.read("cafe\u{301}")?, "caf\u{e9}");
     // Octets are read as UTF-8, and a byte that is no UTF-8 is refused at its place.
-    assert_eq!(parser.parse(b"abc")?, "abc");
+    assert_eq!(format.read(b"abc")?, "abc");
+    // The text as given, where it reads; and a read that answers nothing where it refuses.
+    assert_eq!(format.read_str("cafe\u{301}")?, "cafe\u{301}");
+    assert_eq!(format.try_read("user-"), None);
+
+    // A write appends a text that the format reads, as given, to a `String` or a `Vec<u8>`.
+    let mut out = String::from("name: ");
+    format.write_str(&mut out, "user-name")?;
+    assert_eq!(out, "name: user-name");
 
     // A refusal has a rule and the index of a byte, and its message holds no character.
-    let refused = parser.parse("user-").unwrap_err();
+    let refused = format.read("user-").unwrap_err();
     assert!(matches!(
         refused,
         IdentifierParserError::Syntax { rule: Rule::MedialAtEnd, index: 4, .. }
@@ -56,9 +64,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "no identifier: a medial character at the end (MEDIAL_AT_END), at byte 4"
     );
     assert!(matches!(
-        parser.parse(&"a".repeat(65)),
-        Err(IdentifierParserError::Constraint { constraint: Constraint::MaxLength, .. })
+        format.read(&"a".repeat(65)),
+        Err(IdentifierParserError::Length { constraint: Constraint::MaxLength, count: 65, bound: 64, .. })
     ));
+    // A write refuses what a read refuses, with the same error, and appends nothing.
+    assert_eq!(format.write_str(&mut out, "user-"), Err(refused));
+    assert_eq!(out, "name: user-name");
 
     // A profile answers on its own, with the place and the code point.
     let violation = profile.violation("1abc").expect("a digit does not start");
@@ -93,20 +104,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|
 | `IdentifierProfile`, `IdentifierProfile::builder()`, `IdentifierProfileBuilder` | What an identifier is: `start_base`, `continue_base` (`Base::{Xid, Id, Ascii, None}`), `start_add`, `continue_add`, `medial`, `exclude`, `normalization`, and `build()`, which refuses an incoherent profile |
 | `profile.violation(text)`, `identifier_end(text, from)`, `is_start`, `is_continue`, `is_medial`, `is_identifier_character`, `adds` | What is wrong with a text as an identifier, where one that starts at a byte ends, and what a character is to the profile; the accessors of the seven parts |
-| `IdentifierParser`, `IdentifierParser::builder(profile)`, `IdentifierParserBuilder` | A reader with `min_length` and `max_length`, which count the value in code points, and `parse(text)` |
-| `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `Limit`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, with `Rule`, `Constraint` and `Limit` named as the hub names them, `name()`; why a profile is incoherent; why options make no parser |
+| `IdentifierFormat`, `IdentifierFormat::default()`, `IdentifierFormat::builder()`, `IdentifierFormatBuilder` | A format of a `profile`, a `min_length` and a `max_length`, which count the value in code points, with the accessors of the three |
+| `format.read(text)`, `try_read`, `read_str`, `try_read_str`, `read_value(text, f)`, `try_read_value`, `is_valid` | The identifier a text is, as a `Cow<str>`; the text as given, borrowed; what `f` makes of the text and the identifier; whether the text reads |
+| `format.write_str(sink, text)`, `is_writable_str`, `Sink` | A text that the format reads, appended as given to a `String` or a `Vec<u8>`; whether one would be |
+| `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `Limit`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, in a read or a write, with `Rule`, `Constraint` and `Limit` named as the hub names them, `name()`; why a profile is incoherent; why options make no format |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
 | `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
 | `joiner_permitted(text, index)` | Whether the U+200C or U+200D at a byte index stands in a context that UTS #39 section 3.1.1.1 permits |
 | `Unicode::latest()`, `Unicode::of(version)`, `UnicodeVersion` | The tables of UTS #39 of one version of Unicode: 15.0, 15.1, 16.0, 17.0 or 18.0 |
 | `unicode.is_identifier_allowed`, `script_extensions`, `scripts`, `skeleton`, `confusable`, `confusable_scope`, `first_collision`, `restricted_character`, `restriction_level`, `restriction_level_in`, `admits`, `admits_also`, `admits_in` | The security mechanisms; `RestrictionLevel`, `ConfusableScope` and `Collision` are what they take and answer |
 
-A text is anything that gives its bytes, `T: AsRef<[u8]> + ?Sized`, to `parse`: a `str`, a `String`,
-or octets that may be no UTF-8. The other questions take a `&str`. An index counts bytes and stands
-before a character. A read that answers nothing where it refuses is `parse(text).ok()`.
+A text is anything that gives its bytes, `T: AsRef<[u8]> + ?Sized`, to a read: a `str`, a `String`,
+or octets that may be no UTF-8. A write and the other questions take a `&str`. A range of a larger
+text is a slice of it, and an index counts bytes from the slice's start and stands before a
+character. `try_read`, `try_read_str`, `try_read_value` and `is_valid` make no error. A caller that
+wants an error of its own makes it from the library's, with `map_err` at the call, where it holds the
+text.
+
+A write is of a text, since an identifier is one: `write_str` appends the text as given where
+`read_str` reads it, and refuses it otherwise with the error a read gives, every index into it, and
+appends nothing. A value the format read is in the profile's form, and a read of it gives it back.
+A `Sink` is a `String` or a `Vec<u8>`, and no other type: a write appends text, which it cannot
+take back from a writer that may fail.
 
 The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowed where the text is
-in its form, and made where the form changed it. Profiles, parsers and every other
+in its form, and made where the form changed it. Profiles, formats and every other
 type of the library are plain data, `Clone`, `Send`, `Sync`, `Eq` and `Hash`, but for the two
 builders, which are `Eq` and not `Hash`, and a scope of names, which keeps what it was given and is
 neither. Every public enum is `#[non_exhaustive]`, and so are the variants of the errors and the
@@ -149,11 +171,12 @@ restricted and the profile does not add it.
 ## What it refuses
 
 A refusal of text is `IdentifierParserError::Syntax { rule, index }`,
-`IdentifierParserError::Constraint { constraint, bound }` or
+`IdentifierParserError::Length { constraint, count, bound }` or
 `IdentifierParserError::Limit { limit, bound, index }`, the base of the three kinds, none a kind of
-another. A `Syntax` error says that the text is no identifier of the profile. A `Constraint` error
-says that the parser declines the value's length, and its `bound` is `Some` of the figure the length
-was held to, `min_length` or `max_length`, in code points. A `Limit` error says that the text is
+another, from a read and from a write alike. A `Syntax` error says that the text is no identifier of
+the profile. A `Length` error says that the format declines the value's length: `count` is the
+value's length and `bound` the figure it was held to, `min_length` or `max_length`, both in code
+points and `u64`. A `Limit` error says that the text is
 more than the library reads, which no option moves: its receiver stores the value another way or
 reads it with another reader. There are two. `limit` is `Limit::InputLength`, named `INPUT_LENGTH`,
 `bound` is 8,192, and `index` is the byte where the 8,193rd code point starts. Or `limit` is
@@ -174,7 +197,7 @@ A later version may add a kind, so a `match` on it keeps an arm for the rest.
   refused: a run that the form composes or reorders as one, as `a`, `=` and U+0338 are `a` and
   U+2260 in NFC, is refused at its start, and a character that the form deletes is passed over to
   the next. A caller that wants the value and the index into it asks for them:
-  `parser.profile().normalization().apply(text)` and `parser.profile().violation(&value)`.
+  `format.profile().normalization().apply(text)` and `format.profile().violation(&value)`.
 
 **What a refusal holds of the text.** A `Syntax` error holds a rule and an index, and nothing else.
 `Display` and `Debug` of every error hold the rule, the index and a number, and never a character,
@@ -192,7 +215,7 @@ no form changes, need none.
 A profile that admits nothing, or is ambiguous, is refused by `build()` with an
 `IncoherentProfile`, whose `violations()` list everything wrong, in order: `EmptyStartSet`, each
 `MedialAlsoStartOrContinue`, then each `InvisibleAddition` (a default ignorable, a control, or a
-space other than U+0020, as an addition). Options that make no parser are refused with a
+space other than U+0020, as an addition). Options that make no format are refused with a
 `ParserBuildError`: a `max_length` outside 1 to 2,048, or a `min_length` above `max_length`.
 
 ## The limits
@@ -210,7 +233,7 @@ subpart of octets that are no UTF-8, such as `E2 82`, is one (Unicode section 3.
   of the text, so `e` and U+0301 are one code point in NFC, U+FDFA is 18 in NFKC, and a soft hyphen
   is none in `NFKC_CASEFOLD`. A value over `max_length` is refused as `Constraint::MaxLength`
   whatever else is wrong with it, and one under `min_length` as `MinLength`. A refusal names the
-  option, says `in code points`, and carries the figure. A text that its form empties is refused for
+  option, and carries the value's length and the figure. A text that its form empties is refused for
   `min_length` where that is above 0, and as `Empty` otherwise.
 - **The text's**, as it is given, against the input ceiling of 8,192 code points, which no option
   sets or moves and which is no multiple of `max_length`. A text over it is refused as
@@ -233,7 +256,7 @@ non-starters in a row (62 under `NFKC_CASEFOLD`).
 The order is the input ceiling, then a byte that is no UTF-8, then the marks in a row, then the
 form, then `min_length` and `max_length` on the value, then the profile.
 
-The ceiling bounds `parse`. The other questions take a text of any size and cost time in line with it:
+The ceiling bounds a read and a write. The other questions take a text of any size and cost time in line with it:
 no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
 question of the text that should cost it most, at two sizes. The dearest are a long run of marks
 (the form's buffer grows by doubling and the marks are sorted, in n log n), a character whose
@@ -251,13 +274,13 @@ Silicon laptop, the best of five runs.
 |---|---|---|
 | `is_xid_continue`, `general_category`, `bidi_class` | one code point | 1.6 ns |
 | `script_extensions`, `is_identifier_allowed` | one code point | 2.2 to 2.4 ns |
-| `parse` | 16 octets of ASCII, accepted or refused at the end | 56 ns |
-| `parse` | 256 code points of ASCII, the default limit | 0.72 µs |
-| `parse` | 2,048 accented letters (4,096 octets), the upper bound | 22 µs |
-| `parse` | 2,048 code points (3,072 octets) to be composed | 33 µs |
-| `parse`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 46 µs |
-| `parse`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 360 µs |
-| `parse`, NFKC_CASEFOLD | the same, 256 and 2,048 code points | 55 µs, 440 µs |
+| `read` | 16 octets of ASCII, accepted or refused at the end | 56 ns |
+| `read` | 256 code points of ASCII, the default limit | 0.72 µs |
+| `read` | 2,048 accented letters (4,096 octets), the upper bound | 22 µs |
+| `read` | 2,048 code points (3,072 octets) to be composed | 33 µs |
+| `read`, NFKC | U+FDFA to the default limit (256 code points, 768 octets), refused at byte 6 | 46 µs |
+| `read`, NFKC | U+FDFA to the upper bound (2,048 code points, 6,144 octets), refused at byte 6 | 360 µs |
+| `read`, NFKC_CASEFOLD | the same, 256 and 2,048 code points | 55 µs, 440 µs |
 | `joiner_permitted` | one A1 joiner | 23 ns |
 | `restriction_level` | 16 ASCII octets | 2 ns |
 
@@ -267,7 +290,7 @@ four rows. A text that a form changes is made into its form whole before it is j
 at byte 6 costs what a read of the whole text does. The form is run once, into a string that grows,
 and the string is shrunk to its size before it is kept.
 
-**At the input ceiling.** A parser puts a text of at most 8,192 code points in its form, so a read
+**At the input ceiling.** A format puts a text of at most 8,192 code points in its form, so a read
 of that many is the dearest, and the sort of marks is the cost to measure first. No run of more than
 30 marks reaches the form, so the slowest marks are the longest runs that do: U+1F82 and then 30 of
 U+0344, again and again, each group being 63 non-starters in a row in its form. A read takes about
@@ -285,7 +308,7 @@ its check as UTF-8. A text over the ceiling is refused before its form is asked 
 for 8,193 letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the
 time finds the index of the 8,193rd code point and no more.
 
-**Time and memory where no limit reaches.** Only `parse` has a limit on a length.
+**Time and memory where no limit reaches.** Only a format has a limit on a length.
 `Normalization::apply`, `profile.violation`, `skeleton`, `scripts` and the other questions take a
 text of any size, and cost time and memory in line with it: time that grows with the length (the
 marks of a run are sorted, in n log n), and memory that is a multiple of the text's bytes, which the
@@ -328,7 +351,7 @@ size of the file grows by the pages of its segments, 16 KiB in a Mach-O, which i
 | one property, `is_xid_continue` | 5.0 KB |
 | `general_category` and `bidi_class` | 31.5 KB |
 | the dependency's NFC and NFKC alone | 127 KB |
-| a parser of the default profile | 308 KB |
+| a format of the default profile | 308 KB |
 | every question, every version of UTS #39 | 462 KB |
 
 The linker keeps only the tables that a program reaches, since each is its own `static`. The tables

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use ltr8_unicode_identifier::{
-    IdentifierParser, IdentifierProfile, Normalization, RestrictionLevel, Unicode, bidi_class,
+    IdentifierFormat, IdentifierProfile, Normalization, RestrictionLevel, Unicode, bidi_class,
     general_category, is_xid_continue, is_xid_start, joiner_permitted,
 };
 
@@ -111,8 +111,12 @@ fn main() {
         .normalization(Normalization::Nfd)
         .build()
         .unwrap();
-    let parser = IdentifierParser::builder(profile.clone()).build().unwrap();
-    let large = IdentifierParser::builder(profile.clone())
+    let format = IdentifierFormat::builder()
+        .profile(profile.clone())
+        .build()
+        .unwrap();
+    let large = IdentifierFormat::builder()
+        .profile(profile.clone())
         .max_length(2048)
         .build()
         .unwrap();
@@ -150,41 +154,41 @@ fn main() {
     });
     let ascii = "identifier_name9";
     line(
-        "parse, 16 octets of ASCII, accepted",
+        "read, 16 octets of ASCII, accepted",
         "16 B",
         nanos(200_000, || {
-            black_box(parser.parse(black_box(ascii))).ok();
+            black_box(format.read(black_box(ascii))).ok();
         }),
     );
     line(
-        "parse, 16 octets of ASCII, refused at the end",
+        "read, 16 octets of ASCII, refused at the end",
         "16 B",
         nanos(200_000, || {
-            black_box(parser.parse(black_box("identifier_name-"))).ok();
+            black_box(format.read(black_box("identifier_name-"))).ok();
         }),
     );
     let full = "a".repeat(256);
     line(
-        "parse, 256 code points, the default limit",
+        "read, 256 code points, the default limit",
         "256 B",
         nanos(20_000, || {
-            black_box(parser.parse(black_box(full.as_str()))).ok();
+            black_box(format.read(black_box(full.as_str()))).ok();
         }),
     );
     let full = "\u{e9}".repeat(2048);
     line(
-        "parse, 2,048 code points, the upper bound, accented",
+        "read, 2,048 code points, the upper bound, accented",
         "4096 B",
         nanos(2_000, || {
-            black_box(large.parse(black_box(full.as_str()))).ok();
+            black_box(large.read(black_box(full.as_str()))).ok();
         }),
     );
     let decomposed = "e\u{301}".repeat(1024);
     line(
-        "parse, 2,048 code points, to be composed",
+        "read, 2,048 code points, to be composed",
         "3072 B",
         nanos(2_000, || {
-            black_box(large.parse(black_box(decomposed.as_str()))).ok();
+            black_box(large.read(black_box(decomposed.as_str()))).ok();
         }),
     );
     // The dearest texts, each at 65,536 characters.
@@ -325,7 +329,7 @@ fn main() {
         }),
     );
 
-    // The dearest parse: U+FDFA, 18 characters in NFKC, to the limit in code points, refused at
+    // The dearest read: U+FDFA, 18 characters in NFKC, to the limit in code points, refused at
     // byte 6 and still made into its form whole.
     for (name, form) in [
         ("NFKC", Normalization::Nfkc),
@@ -336,28 +340,29 @@ fn main() {
                 .normalization(form)
                 .build()
                 .unwrap();
-            let parser = IdentifierParser::builder(profile)
-                .max_length(limit)
+            let format = IdentifierFormat::builder()
+                .profile(profile)
+                .max_length(limit as u64)
                 .build()
                 .unwrap();
             let text = "\u{fdfa}".repeat(limit);
             line(
-                &format!("parse, {name}, U+FDFA to the limit, refused at byte 6"),
+                &format!("read, {name}, U+FDFA to the limit, refused at byte 6"),
                 &format!("{} B", text.len()),
                 nanos(2_000, || {
-                    black_box(parser.parse(black_box(text.as_str()))).ok();
+                    black_box(format.read(black_box(text.as_str()))).ok();
                 }),
             );
         }
     }
 
-    // The dearest parse that is read: a text of 8,192 code points, the input ceiling, under each
+    // The dearest read that is read: a text of 8,192 code points, the input ceiling, under each
     // form, in which no run holds more than 30 marks. The slowest found is U+1F82 and 30 of
     // U+0344, over and over: each group is 63 non-starters in a row in the form, which the crate
     // sorts. The texts of one letter and 8,191 marks are refused for their run, and are timed so.
     println!(
         "\n{:<54} {:>10} {:>14}",
-        "parse at the input ceiling, best of 200", "text", "time of a call"
+        "read at the input ceiling, best of 200", "text", "time of a call"
     );
     let classes = mark_of_each_class();
     let descending = |count: usize, length: usize| {
@@ -414,19 +419,20 @@ fn main() {
             ("NFKC_CASEFOLD", Normalization::NfkcCasefold),
             ("ASCII_CASEFOLD", Normalization::AsciiCasefold),
         ] {
-            let parser = IdentifierParser::builder(
-                IdentifierProfile::builder()
-                    .normalization(form)
-                    .build()
-                    .unwrap(),
-            )
-            .max_length(2048)
-            .build()
-            .unwrap();
+            let format = IdentifierFormat::builder()
+                .profile(
+                    IdentifierProfile::builder()
+                        .normalization(form)
+                        .build()
+                        .unwrap(),
+                )
+                .max_length(2048)
+                .build()
+                .unwrap();
             let mut best = f64::MAX;
             for _ in 0..200 {
                 let start = Instant::now();
-                black_box(parser.parse(black_box(text.as_str()))).ok();
+                black_box(format.read(black_box(text.as_str()))).ok();
                 best = best.min(start.elapsed().as_secs_f64() * 1e9);
             }
             line(&format!("{form_name}, {name}"), "8,192 cp", best);
@@ -436,14 +442,15 @@ fn main() {
     // A text over the ceiling is refused before its form is asked for, and a text of more than
     // four octets for each code point of it is refused by its size, and its index is found by
     // reading no more than 8,192 code points.
-    let over = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::NfkcCasefold)
-            .build()
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
+    let over = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::NfkcCasefold)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
     for (name, text) in [
         ("8,193 letters of ASCII, refused", "a".repeat(8193)),
         ("32,769 letters of ASCII, refused", "a".repeat(32_769)),
@@ -454,7 +461,7 @@ fn main() {
             &format!("NFKC_CASEFOLD, {name}"),
             &format!("{} B", text.len()),
             nanos(2_000, || {
-                black_box(over.parse(black_box(text.as_str()))).ok();
+                black_box(over.read(black_box(text.as_str()))).ok();
             }),
         );
     }

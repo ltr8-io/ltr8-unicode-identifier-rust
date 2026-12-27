@@ -1,7 +1,7 @@
 //! Asks the library every case of the hub's conformance suite.
 //!
 //! The suite has one format, `identifier`: a text, or octets, read to the identifier it is. A case
-//! names the options of a parser, and the library's parser is made with them and asked through each
+//! names the options of a format, and the library's format is made with them and asked through each
 //! way in that it has.
 
 mod suite;
@@ -10,17 +10,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit,
+    Base, Constraint, IdentifierFormat, IdentifierParserError, IdentifierProfile, Limit,
     Normalization,
 };
 use serde_json::{Map, Value, json};
 use suite::{Answer, Asked, Case};
 
 /// The input ceiling, in code points.
-const INPUT_CEILING: i64 = 8192;
+const INPUT_CEILING: u64 = 8192;
 
 /// The most marks in a row, in the text as written.
-const MARKS_IN_A_ROW: i64 = 30;
+const MARKS_IN_A_ROW: u64 = 30;
 
 /// What a read answers, in the suite's terms. An index is of bytes.
 #[derive(Debug, PartialEq)]
@@ -29,7 +29,7 @@ enum Said {
     Reason(&'static str, usize),
     Constraint(&'static str),
     /// A limit's name, its figure and its index in bytes.
-    Limit(&'static str, i64, usize),
+    Limit(&'static str, u64, usize),
 }
 
 /// The cases of each family at the commit that the suite is pinned to.
@@ -213,12 +213,12 @@ fn the_port_answers_every_case() {
             (
                 "INPUT_LENGTH".to_owned(),
                 "identifier".to_owned(),
-                INPUT_CEILING
+                i64::try_from(INPUT_CEILING).unwrap()
             ),
             (
                 "MARKS_IN_A_ROW".to_owned(),
                 "identifier".to_owned(),
-                MARKS_IN_A_ROW
+                i64::try_from(MARKS_IN_A_ROW).unwrap()
             )
         ],
         "the hub lists two limits, each with its figure, and this port maps each to its kind"
@@ -246,7 +246,7 @@ fn the_port_answers_every_case() {
     );
 }
 
-/// Whether the options state a length below 0, which no `usize` holds.
+/// Whether the options state a length below 0, which no `u64` holds.
 fn states_below_zero(options: &Map<String, Value>) -> bool {
     ["min_length", "max_length"].iter().any(|name| {
         options
@@ -338,14 +338,14 @@ fn options_case(options: Value) -> Case {
     }
 }
 
-/// An option that the contract does not list, or of the wrong kind, is a fault, and no parser is
+/// An option that the contract does not list, or of the wrong kind, is a fault, and no format is
 /// made for it.
 #[test]
 fn a_case_of_an_option_not_known_fails() {
     assert_eq!(
         judge(&options_case(json!({ "max_length": 0 }))),
         Ok(()),
-        "options that make no parser, as the case says"
+        "options that make no format, as the case says"
     );
     let fault =
         judge(&options_case(json!({ "max_length": 5, "allow_idn": true }))).expect_err("a fault");
@@ -530,7 +530,7 @@ fn a_wrong_answer_fails() {
     // A constraint, and each option's name for it.
     plant(&|c| c.answer = constraint("min_length"), 6);
     plant(&|c| c.answer = constraint("max_length"), 7);
-    // The options of a case: one that makes no parser, said to make one, and the reverse.
+    // The options of a case: one that makes no format, said to make one, and the reverse.
     plant(&|c| c.options = Map::new(), 8);
     plant(
         &|c| c.options = json!({ "max_length": 2 }).as_object().unwrap().clone(),
@@ -589,7 +589,7 @@ fn said(result: Result<std::borrow::Cow<'_, str>, IdentifierParserError>) -> Sai
     match result {
         Ok(value) => Said::Accepted(value.into_owned()),
         Err(IdentifierParserError::Syntax { rule, index, .. }) => Said::Reason(rule.name(), index),
-        Err(IdentifierParserError::Constraint { constraint, .. }) => {
+        Err(IdentifierParserError::Length { constraint, .. }) => {
             Said::Constraint(constraint.name())
         }
         Err(IdentifierParserError::Limit {
@@ -624,8 +624,8 @@ fn byte_index(text: &str, index: usize) -> Result<usize, String> {
     Ok(at)
 }
 
-/// The parser that a case's options make, or that they make none.
-fn make(options: &Map<String, Value>) -> Result<Option<IdentifierParser>, String> {
+/// The format that a case's options make, or that they make none.
+fn make(options: &Map<String, Value>) -> Result<Option<IdentifierFormat>, String> {
     let base = |name: &str, value: &Value| match value.as_str() {
         Some("XID") => Ok(Base::Xid),
         Some("ID") => Ok(Base::Id),
@@ -671,21 +671,21 @@ fn make(options: &Map<String, Value>) -> Result<Option<IdentifierParser>, String
             other => return Err(format!("this reader does not know the option {other}")),
         }
     }
-    // A length below 0 is none that a `usize` holds, and that is the port's refusal.
+    // A length below 0 is none that a `u64` holds, and that is the port's refusal.
     if [min_length, max_length].iter().flatten().any(|n| *n < 0) {
         return Ok(None);
     }
     let Ok(profile) = profile.build() else {
         return Ok(None);
     };
-    let mut parser = IdentifierParser::builder(profile);
+    let mut format = IdentifierFormat::builder().profile(profile);
     if let Some(n) = min_length {
-        parser = parser.min_length(usize::try_from(n).expect("a length"));
+        format = format.min_length(u64::try_from(n).expect("a length"));
     }
     if let Some(n) = max_length {
-        parser = parser.max_length(usize::try_from(n).expect("a length"));
+        format = format.max_length(u64::try_from(n).expect("a length"));
     }
-    Ok(parser.build().ok())
+    Ok(format.build().ok())
 }
 
 /// Asks the library what the case asks, and holds each answer to the case.
@@ -697,26 +697,26 @@ fn judge(case: &Case) -> Result<(), String> {
         ));
     }
     let made = make(&case.options)?;
-    let parser = match (&case.answer, made) {
+    let format = match (&case.answer, made) {
         (Answer::Options, None) => return Ok(()),
-        (Answer::Options, Some(_)) => return Err("the options make a parser".into()),
-        (_, None) => return Err("the options make no parser".into()),
-        (_, Some(parser)) => parser,
+        (Answer::Options, Some(_)) => return Err("the options make a format".into()),
+        (_, None) => return Err("the options make no format".into()),
+        (_, Some(format)) => format,
     };
     // What each way in answers.
     let answers: Vec<(Way, Said)> = match &case.asked {
         Asked::Text(text) => {
             let owned = text.clone();
             vec![
-                (Way::Str, said(parser.parse(text.as_str()))),
-                (Way::Bytes, said(parser.parse(text.as_bytes()))),
-                (Way::Owned, said(parser.parse(&owned))),
-                (Way::Vector, said(parser.parse(&text.as_bytes().to_vec()))),
+                (Way::Str, said(format.read(text.as_str()))),
+                (Way::Bytes, said(format.read(text.as_bytes()))),
+                (Way::Owned, said(format.read(&owned))),
+                (Way::Vector, said(format.read(&text.as_bytes().to_vec()))),
             ]
         }
         Asked::Octets(octets) => vec![
-            (Way::Bytes, said(parser.parse(octets.as_slice()))),
-            (Way::Vector, said(parser.parse(octets))),
+            (Way::Bytes, said(format.read(octets.as_slice()))),
+            (Way::Vector, said(format.read(octets))),
         ],
         other => return Err(format!("{other:?} is a case that this port does not run")),
     };
@@ -771,6 +771,74 @@ fn judge(case: &Case) -> Result<(), String> {
             ));
         }
     }
+    match &case.asked {
+        Asked::Text(text) => ask_the_rest(&format, text.as_bytes()),
+        Asked::Octets(octets) => ask_the_rest(&format, octets),
+        _ => Ok(()),
+    }
+}
+
+/// Every other read, and the write where the text is a `str`, each held to what `read` answered:
+/// the same text read or the same error, and a write that appends the text as given or refuses
+/// it with the read's error and appends nothing. A value that is read is written and read back,
+/// to itself, unless its form holds more marks in a row than the text did.
+fn ask_the_rest(format: &IdentifierFormat, octets: &[u8]) -> Result<(), String> {
+    let read = format.read(octets);
+    let as_given = || core::str::from_utf8(octets).expect("a text that reads is UTF-8");
+    if format.try_read(octets) != read.clone().ok() {
+        return Err("try_read answered other than read".into());
+    }
+    if format.is_valid(octets) != read.is_ok() {
+        return Err("is_valid answered other than read".into());
+    }
+    let read_str = format.read_str(octets);
+    match (&read, &read_str) {
+        (Ok(_), Ok(text)) if *text == as_given() => {}
+        (Err(error), Err(other)) if error == other => {}
+        _ => return Err(format!("read_str answered {read_str:?}, and read {read:?}")),
+    }
+    if format.try_read_str(octets) != read_str.clone().ok() {
+        return Err("try_read_str answered other than read_str".into());
+    }
+    let valued = format.read_value(octets, |text, value| (text, value));
+    match (&read, &valued) {
+        (Ok(value), Ok((text, made))) if *text == as_given() && made == value => {}
+        (Err(error), Err(other)) if error == other => {}
+        _ => return Err(format!("read_value answered {valued:?}, and read {read:?}")),
+    }
+    if format.try_read_value(octets, |text, value| (text, value)) != valued.clone().ok() {
+        return Err("try_read_value answered other than read_value".into());
+    }
+    let Ok(text) = core::str::from_utf8(octets) else {
+        return Ok(());
+    };
+    let mut string = String::from("<");
+    let mut vector = b"<".to_vec();
+    let written = (
+        format.write_str(&mut string, text),
+        format.write_str(&mut vector, text),
+    );
+    match (&read, &written) {
+        (Ok(_), (Ok(()), Ok(())))
+            if string == format!("<{text}") && vector == string.as_bytes() => {}
+        (Err(error), (Err(one), Err(other)))
+            if error == one && error == other && string == "<" && vector == b"<" => {}
+        _ => return Err(format!("write_str answered {written:?}, and read {read:?}")),
+    }
+    if format.is_writable_str(text) != read.is_ok() {
+        return Err("is_writable_str answered other than read".into());
+    }
+    if let Ok(value) = &read {
+        let mut again = String::new();
+        match format.write_str(&mut again, value) {
+            Ok(()) if again == **value && format.read(&again).as_ref() == Ok(value) => {}
+            Err(IdentifierParserError::Limit {
+                limit: Limit::MarksInARow,
+                ..
+            }) => {}
+            other => return Err(format!("the value read is written as {other:?}")),
+        }
+    }
     Ok(())
 }
 
@@ -782,7 +850,7 @@ fn limit_named(name: &str) -> Option<Limit> {
 }
 
 /// The figure that a limit carries.
-fn figure_of(limit: Limit) -> i64 {
+fn figure_of(limit: Limit) -> u64 {
     match limit {
         Limit::InputLength => INPUT_CEILING,
         Limit::MarksInARow => MARKS_IN_A_ROW,

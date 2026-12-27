@@ -14,7 +14,7 @@ sections() {
     fi
 }
 base=0
-for name in none xid category dependency parser all; do
+for name in none xid category dependency format all; do
     cargo build --release --locked --quiet --example "size_$name" 2>/dev/null
     path="target/release/examples/size_$name"
     strip -x "$path" 2>/dev/null || true

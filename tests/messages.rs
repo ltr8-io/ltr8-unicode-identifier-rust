@@ -3,12 +3,13 @@
 //! the value that the form made of the text.
 
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierParser, IdentifierParserError, IdentifierProfile, Limit,
+    Base, Constraint, IdentifierFormat, IdentifierParserError, IdentifierProfile, Limit,
     Normalization, ParserBuildError, Rule, Script, UnicodeVersion,
 };
 
-fn parser() -> IdentifierParser {
-    IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+fn format() -> IdentifierFormat {
+    IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .build()
         .unwrap()
 }
@@ -50,38 +51,48 @@ fn a_refusal_of_text_says_the_rule_and_the_index() {
         ),
     ];
     for (text, display, debug) in table {
-        let error = parser().parse(text).unwrap_err();
+        let error = format().read(text).unwrap_err();
         assert_eq!(error.to_string(), display);
         assert_eq!(format!("{error:?}"), debug);
     }
 }
 
 #[test]
-fn a_length_is_refused_with_the_name_of_the_option_and_no_number_of_the_text() {
-    let short = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+fn a_length_is_refused_with_the_name_of_the_option_the_count_and_the_bound() {
+    let short = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .min_length(2)
         .max_length(3)
         .build()
         .unwrap();
-    let error = short.parse("a").unwrap_err();
-    assert_eq!(error.to_string(), "shorter than min_length, in code points");
+    let error = short.read("a").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "1 code points, shorter than min_length, 2"
+    );
     assert_eq!(
         format!("{error:?}"),
-        "Constraint { constraint: MinLength, bound: Some(2) }"
+        "Length { constraint: MinLength, count: 1, bound: 2 }"
     );
-    let error = short.parse("abcd").unwrap_err();
-    assert_eq!(error.to_string(), "longer than max_length, in code points");
+    let error = short.read("abcd").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "4 code points, longer than max_length, 3"
+    );
     assert_eq!(
         format!("{error:?}"),
-        "Constraint { constraint: MaxLength, bound: Some(3) }"
+        "Length { constraint: MaxLength, count: 4, bound: 3 }"
     );
+    // A write of the text is refused with the same error, and a quiet read counts nothing.
+    assert_eq!(short.write_str(&mut String::new(), "abcd"), Err(error));
+    assert_eq!(short.try_read("abcd"), None);
     assert_eq!(Constraint::MinLength.to_string(), "min_length");
 }
 
 #[test]
 fn a_limit_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text() {
     let text = format!("{}{SECRET}", "\u{ff21}".repeat(8192));
-    let error = parser().parse(&text).unwrap_err();
+    let error = format().read(&text).unwrap_err();
     assert_eq!(
         error.to_string(),
         "more than 8,192 code points (INPUT_LENGTH), the 8,193rd at byte 24576"
@@ -98,7 +109,7 @@ fn a_limit_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text
 #[test]
 fn the_limit_on_marks_is_refused_with_its_figure_and_its_index_and_no_character_of_the_text() {
     let text = format!("{SECRET}{}", "\u{301}".repeat(31));
-    let error = parser().parse(&text).unwrap_err();
+    let error = format().read(&text).unwrap_err();
     assert_eq!(
         error.to_string(),
         format!(
@@ -123,16 +134,18 @@ fn the_limit_on_marks_is_refused_with_its_figure_and_its_index_and_no_character_
 /// profile that makes the character something else, and one that does not.
 #[test]
 fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
-    let plain = parser();
-    let folding = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .build()
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
-    let short = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+    let plain = format();
+    let folding = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::Nfkc)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let short = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .min_length(40)
         .max_length(50)
         .build()
@@ -142,7 +155,7 @@ fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
     ];
     let octets: [&[u8]; 4] = [b"a\xE2\x82", b"a\xF0\x9F\x98x", b"\xC3\x28", b"a\xFF"];
     let mut refusals = Vec::new();
-    for parser in [&plain, &folding, &short] {
+    for format in [&plain, &folding, &short] {
         for text in [
             "1\u{ff21}\u{1F9E8}".to_owned(),
             "a\u{ff21}\u{1F9E8}".to_owned(),
@@ -150,18 +163,18 @@ fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
             format!("a{}", "\u{ff21}".repeat(60)),
             "\u{ff21}".to_owned(),
         ] {
-            refusals.extend(parser.parse(&text).err());
+            refusals.extend(format.read(&text).err());
         }
         for text in octets {
-            refusals.extend(parser.parse(text).err());
+            refusals.extend(format.read(text).err());
         }
         refusals.extend(
-            parser
-                .parse(&format!("\u{ff21}{}", "\u{301}".repeat(31)))
+            format
+                .read(&format!("\u{ff21}{}", "\u{301}".repeat(31)))
                 .err(),
         );
         // A text over the input ceiling is a limit, which holds the figure and an index.
-        refusals.extend(parser.parse(&format!("{}1", "\u{ff21}".repeat(8192))).err());
+        refusals.extend(format.read(&format!("{}1", "\u{ff21}".repeat(8192))).err());
     }
     assert!(refusals.len() >= 20, "{}", refusals.len());
     for error in refusals {
@@ -186,14 +199,15 @@ fn no_refusal_holds_a_character_of_the_text_written_or_escaped() {
 /// Nothing a refusal prints holds a character of the text, whatever the text is made of.
 #[test]
 fn no_message_holds_a_character_of_the_text() {
-    let folding = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .build()
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
+    let folding = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::Nfkc)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
     let texts = [
         SECRET.to_owned(),
         format!("a{SECRET}"),
@@ -201,8 +215,8 @@ fn no_message_holds_a_character_of_the_text() {
         format!("\u{ff21}\u{FF0D}{SECRET}"),
     ];
     for text in &texts {
-        for parser in [&parser(), &folding] {
-            let error = parser.parse(text).unwrap_err();
+        for format in [&format(), &folding] {
+            let error = format.read(text).unwrap_err();
             for shown in [
                 error.to_string(),
                 format!("{error:?}"),
@@ -221,7 +235,7 @@ fn no_message_holds_a_character_of_the_text() {
         }
     }
     // The refusal holds no field of the text: the index is into the text as it was given.
-    let IdentifierParserError::Syntax { rule, index, .. } = folding.parse(&texts[2]).unwrap_err()
+    let IdentifierParserError::Syntax { rule, index, .. } = folding.read(&texts[2]).unwrap_err()
     else {
         panic!("a syntax error")
     };
