@@ -681,6 +681,68 @@ fn a_write_appends_the_text_as_given_or_refuses_it_as_a_read_does() {
     assert!(format.is_writable_str("name"));
 }
 
+/// A refusal of a length counts the value's code points: not its bytes, and not the text's code
+/// points where the form changes them. A write counts as a read does.
+#[test]
+fn a_refusal_of_a_length_counts_the_value_in_code_points() {
+    let made = |form: Normalization, min: u64, max: u64| {
+        IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .min_length(min)
+            .max_length(max)
+            .build()
+            .unwrap()
+    };
+    let cases = [
+        // Beyond ASCII: 10 bytes, 4 code points.
+        (
+            made(Normalization::Nfc, 0, 3),
+            "\u{e9}\u{10400}\u{4e2d}x".to_owned(),
+            4,
+            3,
+        ),
+        // Astral letters: 16 bytes, 4 code points.
+        (
+            made(Normalization::Nfc, 5, 256),
+            "\u{10400}".repeat(4),
+            4,
+            5,
+        ),
+        // A form that lengthens: 2 code points, 19 in NFKC.
+        (
+            made(Normalization::Nfkc, 0, 17),
+            "a\u{fdfa}".to_owned(),
+            19,
+            17,
+        ),
+        // A form that shortens: 4 code points, 1 in NFKC_CASEFOLD.
+        (
+            made(Normalization::NfkcCasefold, 2, 256),
+            format!("\u{10400}{}", "\u{ad}".repeat(3)),
+            1,
+            2,
+        ),
+    ];
+    for (format, text, count, bound) in cases {
+        let error = format.read(&text).unwrap_err();
+        let IdentifierParserError::Length {
+            count: counted,
+            bound: held,
+            ..
+        } = error
+        else {
+            panic!("{error:?} is no refusal of a length")
+        };
+        assert_eq!((counted, held), (count, bound), "{text:?}");
+        assert_eq!(format.write_str(&mut String::new(), &text), Err(error));
+    }
+}
+
 /// The value a read answers is not always one that a write takes: a form may make more marks in
 /// a row than the text had, and the limit is of the text as it is written.
 #[test]
@@ -695,4 +757,13 @@ fn a_value_whose_form_has_more_marks_in_a_row_is_not_written() {
         (Limit::MarksInARow, 30, 1)
     );
     format.write_str(&mut String::new(), &text).unwrap();
+    // The smallest such text: U+FB2C, which NFC leaves as a letter and two marks, and 15 of
+    // U+0344, 16 code points in all, whose identifier has 32 marks in a row.
+    let text = format!("\u{fb2c}{}", "\u{344}".repeat(15));
+    let value = format.read(&text).unwrap();
+    assert_eq!(value.chars().count(), 33);
+    assert_eq!(
+        limit(format.write_str(&mut String::new(), &value).unwrap_err()).0,
+        Limit::MarksInARow
+    );
 }

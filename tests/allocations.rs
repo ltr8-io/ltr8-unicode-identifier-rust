@@ -338,6 +338,21 @@ fn a_refusal_in_a_long_text_forms_few_prefixes() {
     };
     assert_eq!(index, text.len() - 1);
     assert!(allocations < 100, "{allocations}");
+    // A quiet read makes no error, and so forms no prefix to find an index: it allocates no more
+    // than the read of the text that ends in a letter, which is accepted.
+    let accepted = format!("A{}b", "\u{AD}".repeat(8190));
+    let (value, read) = count(|| format.try_read(&accepted).is_some());
+    assert!(value);
+    for quiet in [
+        count(|| format.try_read(&text).is_none()),
+        count(|| format.try_read_str(&text).is_none()),
+        count(|| format.try_read_value(&text, |_, _| ()).is_none()),
+        count(|| !format.is_valid(&text)),
+        count(|| !format.is_writable_str(&text)),
+    ] {
+        assert!(quiet.0);
+        assert!(quiet.1 <= read, "{} against {read}", quiet.1);
+    }
 }
 
 /// One test alone runs each in turn: the harness runs separate tests at once, on threads of one

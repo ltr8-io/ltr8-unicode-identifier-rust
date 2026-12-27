@@ -9,9 +9,11 @@ mod suite;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use std::cell::Cell;
+
 use ltr8_unicode_identifier::{
-    Base, Constraint, IdentifierFormat, IdentifierParserError, IdentifierProfile, Limit,
-    Normalization,
+    Base, Constraint, GeneralCategory, IdentifierFormat, IdentifierParserError, IdentifierProfile,
+    Limit, Normalization, general_category, is_default_ignorable,
 };
 use serde_json::{Map, Value, json};
 use suite::{Answer, Asked, Case};
@@ -94,6 +96,9 @@ fn marks(case: &Case) -> Vec<&'static str> {
 /// What running cases found.
 struct Run {
     ran: usize,
+    /// The accepted cases whose value a write refuses, since its form lengthened a run of marks
+    /// past 30.
+    unwritten: usize,
     skipped: BTreeMap<&'static str, usize>,
     marked: BTreeMap<&'static str, usize>,
     families: BTreeMap<String, usize>,
@@ -108,8 +113,10 @@ struct Run {
 /// Runs the cases as the suite is run: the port declares what it lacks and skips what that marks,
 /// and every other case is asked of the library. Every test of the reader goes through here.
 fn run(cases: &[Case]) -> Run {
+    UNWRITTEN.set(0);
     let mut run = Run {
         ran: 0,
+        unwritten: 0,
         skipped: BTreeMap::new(),
         marked: BTreeMap::new(),
         families: BTreeMap::new(),
@@ -144,6 +151,7 @@ fn run(cases: &[Case]) -> Run {
             run.failures.push(format!("{}: {what}", case.id));
         }
     }
+    run.unwritten = UNWRITTEN.get();
     run
 }
 
@@ -181,6 +189,10 @@ fn the_port_answers_every_case() {
     assert_eq!(
         run.options_refused, 108,
         "the cases of the options, each a refusal of them"
+    );
+    assert_eq!(
+        run.unwritten, 66,
+        "the accepted cases whose form lengthens a run of marks past 30, as the Java counts them"
     );
     // The README's table of capabilities is held to the cases that mark each: the table is what
     // the cases hold, a declaration that marks no case is a failure, and so is a skip that none
@@ -778,10 +790,41 @@ fn judge(case: &Case) -> Result<(), String> {
     }
 }
 
+thread_local! {
+    /// The values read, on this thread, whose form lengthened a run of marks past 30, which a write
+    /// refuses.
+    static UNWRITTEN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The longest run of marks in a text as written, counted as the hub's `docs/answers.md` counts
+/// it: `Mn`, `Mc`, `Me`, U+FF9E and U+FF9F count one, and a default ignorable that is no mark
+/// neither counts nor ends a run.
+fn longest_run(text: &str) -> usize {
+    let (mut run, mut longest) = (0, 0);
+    for c in text.chars() {
+        let mark = matches!(c, '\u{ff9e}' | '\u{ff9f}')
+            || matches!(
+                general_category(c),
+                GeneralCategory::NonspacingMark
+                    | GeneralCategory::SpacingMark
+                    | GeneralCategory::EnclosingMark
+            );
+        if mark {
+            run += 1;
+            longest = longest.max(run);
+        } else if !is_default_ignorable(c) {
+            run = 0;
+        }
+    }
+    longest
+}
+
 /// Every other read, and the write where the text is a `str`, each held to what `read` answered:
 /// the same text read or the same error, and a write that appends the text as given or refuses
 /// it with the read's error and appends nothing. A value that is read is written and read back,
-/// to itself, unless its form holds more marks in a row than the text did.
+/// to itself, unless its form lengthened a run of marks past 30 where the text's run did not
+/// pass it, which a write refuses as `MARKS_IN_A_ROW` (the owner's choice, the hub's
+/// `docs/answers.md`, Marks in a row).
 fn ask_the_rest(format: &IdentifierFormat, octets: &[u8]) -> Result<(), String> {
     let read = format.read(octets);
     let as_given = || core::str::from_utf8(octets).expect("a text that reads is UTF-8");
@@ -797,7 +840,7 @@ fn ask_the_rest(format: &IdentifierFormat, octets: &[u8]) -> Result<(), String> 
         (Err(error), Err(other)) if error == other => {}
         _ => return Err(format!("read_str answered {read_str:?}, and read {read:?}")),
     }
-    if format.try_read_str(octets) != read_str.clone().ok() {
+    if format.try_read_str(octets) != read_str.ok() {
         return Err("try_read_str answered other than read_str".into());
     }
     let valued = format.read_value(octets, |text, value| (text, value));
@@ -835,7 +878,9 @@ fn ask_the_rest(format: &IdentifierFormat, octets: &[u8]) -> Result<(), String> 
             Err(IdentifierParserError::Limit {
                 limit: Limit::MarksInARow,
                 ..
-            }) => {}
+            }) if longest_run(value) > 30 && longest_run(text) <= 30 => {
+                UNWRITTEN.set(UNWRITTEN.get() + 1);
+            }
             other => return Err(format!("the value read is written as {other:?}")),
         }
     }

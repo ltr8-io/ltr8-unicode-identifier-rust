@@ -15,6 +15,7 @@ in every port; its patch is this port's own.
   `IdentifierParserError::Length { constraint, count, bound }`**, with `count` the value's length
   and `bound` the figure it was held to, both in code points and `u64`. Its `Display` gives both,
   `"4 code points, longer than max_length, 3"`, and holds no character of the text.
+- **`IdentifierParserError` is `Copy`**, as every field of it is.
 - **Breaking: `IdentifierParserError::Limit`'s `bound` is a `u64`**, in place of an `i64`.
 - **Breaking: `min_length` and `max_length` take a `u64`**, in place of a `usize`, and the
   format's accessors answer one.
@@ -27,7 +28,9 @@ in every port; its patch is this port's own.
   and `is_valid` answers a boolean.
 - **Added: a write.** `write_str(sink, text)` appends a text that `read_str` reads, as given, to a
   `String` or a `Vec<u8>`, and refuses one it would refuse with the same error and appends nothing;
-  `is_writable_str` answers whether it would. `Sink` is sealed: those two types are the sinks.
+  `is_writable_str` answers whether it would. `Sink` is sealed: those two types are the sinks. An
+  identifier whose run of marks its form lengthened past 30 is refused `MARKS_IN_A_ROW` when
+  written, as a read of it is.
 - The suite is the hub's at `2468269`, whose cases are those of `9e02ea5`.
 
 ## 1.1.0 - 2026-12-17

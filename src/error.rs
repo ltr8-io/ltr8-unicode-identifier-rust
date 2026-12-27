@@ -248,7 +248,7 @@ impl fmt::Display for Limit {
 /// the refusal is for, whether or not the profile's form changed the text.
 ///
 /// A minor version may add a kind; a caller that matches every one keeps a default arm.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum IdentifierParserError {
     /// The text is no identifier of the profile.
@@ -302,10 +302,12 @@ impl fmt::Display for IdentifierParserError {
                 bound,
             } => match constraint {
                 Constraint::MinLength => {
-                    write!(f, "{count} code points, shorter than min_length, {bound}")
+                    let points = code_points(*count);
+                    write!(f, "{count} {points}, shorter than min_length, {bound}")
                 }
                 Constraint::MaxLength => {
-                    write!(f, "{count} code points, longer than max_length, {bound}")
+                    let points = code_points(*count);
+                    write!(f, "{count} {points}, longer than max_length, {bound}")
                 }
             },
             IdentifierParserError::Limit { limit, index, .. } => match limit {
@@ -355,6 +357,15 @@ impl fmt::Debug for IdentifierParserError {
 }
 
 impl core::error::Error for IdentifierParserError {}
+
+/// The unit of a count, in the singular for one.
+fn code_points(count: u64) -> &'static str {
+    if count == 1 {
+        "code point"
+    } else {
+        "code points"
+    }
+}
 
 /// Why options make no format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -68,7 +68,7 @@ fn a_length_is_refused_with_the_name_of_the_option_the_count_and_the_bound() {
     let error = short.read("a").unwrap_err();
     assert_eq!(
         error.to_string(),
-        "1 code points, shorter than min_length, 2"
+        "1 code point, shorter than min_length, 2"
     );
     assert_eq!(
         format!("{error:?}"),

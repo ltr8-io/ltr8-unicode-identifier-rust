@@ -117,15 +117,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 A text is anything that gives its bytes, `T: AsRef<[u8]> + ?Sized`, to a read: a `str`, a `String`,
 or octets that may be no UTF-8. A write and the other questions take a `&str`. A range of a larger
 text is a slice of it, and an index counts bytes from the slice's start and stands before a
-character. `try_read`, `try_read_str`, `try_read_value` and `is_valid` make no error. A caller that
-wants an error of its own makes it from the library's, with `map_err` at the call, where it holds the
-text.
+character. `try_read`, `try_read_str`, `try_read_value`, `is_valid` and `is_writable_str` make no
+error, count no length and find no index. A caller that wants an error of its own makes it from the
+library's, with `map_err` at the call, where it holds the text.
 
 A write is of a text, since an identifier is one: `write_str` appends the text as given where
 `read_str` reads it, and refuses it otherwise with the error a read gives, every index into it, and
-appends nothing. A value the format read is in the profile's form, and a read of it gives it back.
-A `Sink` is a `String` or a `Vec<u8>`, and no other type: a write appends text, which it cannot
-take back from a writer that may fail.
+appends nothing. A value the format read is in the profile's form, and is written and read back to
+itself, with one exception: an identifier whose run of marks its form lengthened past 30 is refused
+`MARKS_IN_A_ROW` when written, as a read of it is, since the limit is of the text as written (the
+hub's `docs/answers.md`, Marks in a row). U+FB2C and 15 of U+0344 read under NFC, to an identifier
+of 32 marks in a row, which is not written; so do 66 of the hub's accepted cases, which the suite's
+reader counts. A `Sink` is a `String` or a `Vec<u8>`, and no other type: a write appends text, which
+it cannot take back from a writer that may fail.
 
 The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowed where the text is
 in its form, and made where the form changed it. Profiles, formats and every other
@@ -136,6 +140,25 @@ structs `Violation`, `Collision`, `IncoherentProfile`, `ParseVersionError` and `
 which doctests that must not compile hold: a `match` or a struct literal outside the crate does not
 compile. A minor version may add a rule or a constraint; a caller that matches every one keeps a
 default arm.
+
+## From 1.1
+
+The parser is a format, and a write is added. Each name that 1.1.0 had and this version does not:
+
+| 1.1.0 | Now |
+|---|---|
+| `IdentifierParser::builder(profile).max_length(64).build()?` | `IdentifierFormat::builder().profile(profile).max_length(64).build()?` |
+| `IdentifierParser::builder(IdentifierProfile::default()).build()?` | `IdentifierFormat::default()`, or `IdentifierFormat::builder().build()?` |
+| `IdentifierParser`, `IdentifierParserBuilder` | `IdentifierFormat`, `IdentifierFormatBuilder` |
+| `parser.parse(text)` | `format.read(text)`, a `Cow<str>` as before |
+| `parser.parse(text).ok()` | `format.try_read(text)` |
+| `parser.parse(text).is_ok()` | `format.is_valid(text)` |
+| `parser.profile()`, `min_length()`, `max_length()` | `format.profile()`, `min_length()`, `max_length()`, the lengths a `u64` |
+| `min_length(n)`, `max_length(n)` of a `usize` | the same, of a `u64` |
+| `IdentifierParserError::Constraint { constraint, bound: Some(n) }` | `IdentifierParserError::Length { constraint, count, bound: n }` |
+| `IdentifierParserError::Limit { bound, .. }`, `bound` an `i64` | the same, `bound` a `u64` |
+
+`IdentifierParserError` and `ParserBuildError` keep their names.
 
 ## What is read
 
@@ -256,13 +279,13 @@ non-starters in a row (62 under `NFKC_CASEFOLD`).
 The order is the input ceiling, then a byte that is no UTF-8, then the marks in a row, then the
 form, then `min_length` and `max_length` on the value, then the profile.
 
-The ceiling bounds a read and a write. The other questions take a text of any size and cost time in line with it:
-no text takes more than time growing with its length, which `tests/cost.rs` holds by asking each
-question of the text that should cost it most, at two sizes. The dearest are a long run of marks
-(the form's buffer grows by doubling and the marks are sorted, in n log n), a character whose
-decomposition is long (U+FDFA is eighteen characters in NFKC), and a skeleton of such characters.
-The one place a read of text already in its form allocates is a run of more than four marks that the
-quick check cannot settle: the dependency's buffer then grows by doubling, which
+The ceiling bounds a read and a write. The other questions take a text of any size and cost time in
+line with it: no text takes more than time growing with its length, which `tests/cost.rs` holds by
+asking each question of the text that should cost it most, at two sizes. The dearest are a long run
+of marks (the form's buffer grows by doubling and the marks are sorted, in n log n), a character
+whose decomposition is long (U+FDFA is eighteen characters in NFKC), and a skeleton of such
+characters. The one place a read of text already in its form allocates is a run of more than four
+marks that the quick check cannot settle: the dependency's buffer then grows by doubling, which
 `allocations_are_counted` holds to tens of allocations for 100,000 marks.
 
 ## How much it costs
@@ -303,10 +326,11 @@ NFD, and 0.05 ms or less with no form or `AsciiCasefold`. Letters of ASCII take 
 forms, 0.14 ms under `NFKC_CASEFOLD`, which maps each, and 0.3 µs with no form: the scan for marks
 is skipped for a text of ASCII. Each figure is the best of 200 reads, with `max_length` at 2,048, so
 that the value is made and then refused for its length. A text of one letter and 8,191 marks is
-refused for its run in 16 to 19 µs under every form, since the run is found at the 31st mark and the rest of the time is the count of the text's code points and
-its check as UTF-8. A text over the ceiling is refused before its form is asked for, in about 13 µs
-for 8,193 letters of ASCII and 7 µs for a text of 32,769 octets or more, however long it is: the
-time finds the index of the 8,193rd code point and no more.
+refused for its run in 16 to 19 µs under every form, since the run is found at the 31st mark and the
+rest of the time is the count of the text's code points and its check as UTF-8. A text over the
+ceiling is refused before its form is asked for, in about 13 µs for 8,193 letters of ASCII and 7 µs
+for a text of 32,769 octets or more, however long it is: the time finds the index of the 8,193rd
+code point and no more.
 
 **Time and memory where no limit reaches.** Only a format has a limit on a length.
 `Normalization::apply`, `profile.violation`, `skeleton`, `scripts` and the other questions take a

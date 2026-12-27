@@ -254,8 +254,11 @@ impl IdentifierFormat {
     }
 
     /// Appends `text` to `sink` as given, where [`read_str`](Self::read_str) reads it. An
-    /// identifier is a text, so this is the write of a value too: a value that the format read is
-    /// in its profile's form, and a read of it gives it back.
+    /// identifier is a text, so this is the write of a value too, with one exception: an
+    /// identifier whose run of marks its form lengthened past 30 is refused `MarksInARow`, as a
+    /// read of it is, since the limit is of a text as written. U+FB2C and 15 of U+0344 read under
+    /// NFC, to an identifier of 32 marks in a row, which is not written. Any other identifier the
+    /// format read is written, and a read of it gives it back.
     ///
     /// # Errors
     ///
@@ -301,8 +304,8 @@ impl IdentifierFormat {
     }
 
     /// Judges a text, and answers it as given and its value, or the first fault. `counting` says
-    /// whether a refusal of length counts the value's code points, which only a read that makes an
-    /// error needs.
+    /// whether the read makes an error: only then is a refusal of length's count made, and a
+    /// syntax refusal's index mapped from the value to the text.
     fn judge<'t>(
         &self,
         octets: &'t [u8],
@@ -352,6 +355,8 @@ impl IdentifierFormat {
         };
         match refusal {
             None => Ok((text, value)),
+            // A quiet read makes no error, so it maps no index.
+            Some((rule, _)) if !counting => Err(Fault::Syntax(rule, 0)),
             Some((rule, index)) => Err(Fault::Syntax(
                 rule,
                 // The index is into the value, which the caller never sees: it is mapped to the
