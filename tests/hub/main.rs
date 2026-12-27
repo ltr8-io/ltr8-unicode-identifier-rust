@@ -858,22 +858,22 @@ fn ask_the_rest(format: &IdentifierFormat, octets: &[u8]) -> Result<(), String> 
     let mut string = String::from("<");
     let mut vector = b"<".to_vec();
     let written = (
-        format.write_str(&mut string, text),
-        format.write_str(&mut vector, text),
+        format.write(&mut string, text),
+        format.write(&mut vector, text),
     );
     match (&read, &written) {
         (Ok(_), (Ok(()), Ok(())))
             if string == format!("<{text}") && vector == string.as_bytes() => {}
         (Err(error), (Err(one), Err(other)))
             if error == one && error == other && string == "<" && vector == b"<" => {}
-        _ => return Err(format!("write_str answered {written:?}, and read {read:?}")),
+        _ => return Err(format!("write answered {written:?}, and read {read:?}")),
     }
-    if format.is_writable_str(text) != read.is_ok() {
-        return Err("is_writable_str answered other than read".into());
+    if format.is_writable(text) != read.is_ok() {
+        return Err("is_writable answered other than read".into());
     }
     if let Ok(value) = &read {
         let mut again = String::new();
-        match format.write_str(&mut again, value) {
+        match format.write(&mut again, value) {
             Ok(()) if again == **value && format.read(&again).as_ref() == Ok(value) => {}
             Err(IdentifierParserError::Limit {
                 limit: Limit::MarksInARow,

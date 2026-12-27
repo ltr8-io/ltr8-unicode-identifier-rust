@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // A write appends a text that the format reads, as given, to a `String` or a `Vec<u8>`.
     let mut out = String::from("name: ");
-    format.write_str(&mut out, "user-name")?;
+    format.write(&mut out, "user-name")?;
     assert_eq!(out, "name: user-name");
 
     // A refusal has a rule and the index of a byte, and its message holds no character.
@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(IdentifierParserError::Length { constraint: Constraint::MaxLength, count: 65, bound: 64, .. })
     ));
     // A write refuses what a read refuses, with the same error, and appends nothing.
-    assert_eq!(format.write_str(&mut out, "user-"), Err(refused));
+    assert_eq!(format.write(&mut out, "user-"), Err(refused));
     assert_eq!(out, "name: user-name");
 
     // A profile answers on its own, with the place and the code point.
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `profile.violation(text)`, `identifier_end(text, from)`, `is_start`, `is_continue`, `is_medial`, `is_identifier_character`, `adds` | What is wrong with a text as an identifier, where one that starts at a byte ends, and what a character is to the profile; the accessors of the seven parts |
 | `IdentifierFormat`, `IdentifierFormat::default()`, `IdentifierFormat::builder()`, `IdentifierFormatBuilder` | A format of a `profile`, a `min_length` and a `max_length`, which count the value in code points, with the accessors of the three |
 | `format.read(text)`, `try_read`, `read_str`, `try_read_str`, `read_value(text, f)`, `try_read_value`, `is_valid` | The identifier a text is, as a `Cow<str>`; the text as given, borrowed; what `f` makes of the text and the identifier; whether the text reads |
-| `format.write_str(sink, text)`, `is_writable_str`, `Sink` | A text that the format reads, appended as given to a `String` or a `Vec<u8>`; whether one would be |
+| `format.write(sink, text)`, `is_writable`, `Sink` | A text that the format reads, appended as given to a `String` or a `Vec<u8>`; whether one would be |
 | `IdentifierParserError`, `Violation`, `Rule`, `Constraint`, `Limit`, `IncoherentProfile`, `ParserBuildError` | Why a text is refused, in a read or a write, with `Rule`, `Constraint` and `Limit` named as the hub names them, `name()`; why a profile is incoherent; why options make no format |
 | `Normalization` | `None`, `Nfc`, `Nfd`, `Nfkc`, `Nfkd`, `NfkcCasefold`, `AsciiCasefold`, with `apply(text)`, which borrows a text that is in the form, and `is_normalized(text)` |
 | `is_xid_start`, `is_xid_continue`, `is_id_start`, `is_id_continue`, `is_default_ignorable`, `is_whitespace`, `is_pattern_whitespace`, `is_virama`, `joining_type`, `general_category`, `bidi_class`, `Script::of`, `ZWNJ`, `ZWJ` | The properties, of the version of Unicode of the tables; `GeneralCategory`, `BidiClass`, `JoiningType` and `Script` are the types they answer |
@@ -117,11 +117,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 A text is anything that gives its bytes, `T: AsRef<[u8]> + ?Sized`, to a read: a `str`, a `String`,
 or octets that may be no UTF-8. A write and the other questions take a `&str`. A range of a larger
 text is a slice of it, and an index counts bytes from the slice's start and stands before a
-character. `try_read`, `try_read_str`, `try_read_value`, `is_valid` and `is_writable_str` make no
+character. `try_read`, `try_read_str`, `try_read_value`, `is_valid` and `is_writable` make no
 error, count no length and find no index. A caller that wants an error of its own makes it from the
 library's, with `map_err` at the call, where it holds the text.
 
-A write is of a text, since an identifier is one: `write_str` appends the text as given where
+A write is of a text, since an identifier is one: `write` appends the text as given where
 `read_str` reads it, and refuses it otherwise with the error a read gives, every index into it, and
 appends nothing. A value the format read is in the profile's form, and is written and read back to
 itself, with one exception: an identifier whose run of marks its form lengthened past 30 is refused
@@ -129,7 +129,9 @@ itself, with one exception: an identifier whose run of marks its form lengthened
 hub's `docs/answers.md`, Marks in a row). U+FB2C and 15 of U+0344 read under NFC, to an identifier
 of 32 marks in a row, which is not written; so do 66 of the hub's accepted cases, which the suite's
 reader counts. A `Sink` is a `String` or a `Vec<u8>`, and no other type: a write appends text, which
-it cannot take back from a writer that may fail.
+it cannot take back from a writer that may fail. The write is `write` and its check `is_writable`,
+with no suffix: the format has one write, of its own type, and a suffix names a second write
+beside it.
 
 The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowed where the text is
 in its form, and made where the form changed it. Profiles, formats and every other

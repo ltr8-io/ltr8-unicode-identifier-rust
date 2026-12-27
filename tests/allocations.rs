@@ -348,7 +348,7 @@ fn a_refusal_in_a_long_text_forms_few_prefixes() {
         count(|| format.try_read_str(&text).is_none()),
         count(|| format.try_read_value(&text, |_, _| ()).is_none()),
         count(|| !format.is_valid(&text)),
-        count(|| !format.is_writable_str(&text)),
+        count(|| !format.is_writable(&text)),
     ] {
         assert!(quiet.0);
         assert!(quiet.1 <= read, "{} against {read}", quiet.1);

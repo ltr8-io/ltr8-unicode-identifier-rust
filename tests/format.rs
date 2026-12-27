@@ -664,21 +664,21 @@ fn each_read_answers_what_it_names() {
 fn a_write_appends_the_text_as_given_or_refuses_it_as_a_read_does() {
     let format = IdentifierFormat::default();
     let mut string = String::from("<");
-    format.write_str(&mut string, "cafe\u{301}").unwrap();
+    format.write(&mut string, "cafe\u{301}").unwrap();
     assert_eq!(string, "<cafe\u{301}", "as given, and not in its form");
     let mut vector = Vec::new();
-    format.write_str(&mut vector, "name").unwrap();
+    format.write(&mut vector, "name").unwrap();
     assert_eq!(vector, b"name");
     for text in ["", "1a", "a-", &"a".repeat(257), &"a".repeat(8193)] {
         let mut sink = String::from("<");
         assert_eq!(
-            format.write_str(&mut sink, text),
+            format.write(&mut sink, text),
             Err(format.read(text).unwrap_err())
         );
         assert_eq!(sink, "<");
-        assert!(!format.is_writable_str(text));
+        assert!(!format.is_writable(text));
     }
-    assert!(format.is_writable_str("name"));
+    assert!(format.is_writable("name"));
 }
 
 /// A refusal of a length counts the value's code points: not its bytes, and not the text's code
@@ -739,7 +739,7 @@ fn a_refusal_of_a_length_counts_the_value_in_code_points() {
             panic!("{error:?} is no refusal of a length")
         };
         assert_eq!((counted, held), (count, bound), "{text:?}");
-        assert_eq!(format.write_str(&mut String::new(), &text), Err(error));
+        assert_eq!(format.write(&mut String::new(), &text), Err(error));
     }
 }
 
@@ -753,17 +753,17 @@ fn a_value_whose_form_has_more_marks_in_a_row_is_not_written() {
     let value = format.read(&text).unwrap();
     assert_eq!(value.chars().count(), 61);
     assert_eq!(
-        limit(format.write_str(&mut String::new(), &value).unwrap_err()),
+        limit(format.write(&mut String::new(), &value).unwrap_err()),
         (Limit::MarksInARow, 30, 1)
     );
-    format.write_str(&mut String::new(), &text).unwrap();
+    format.write(&mut String::new(), &text).unwrap();
     // The smallest such text: U+FB2C, which NFC leaves as a letter and two marks, and 15 of
     // U+0344, 16 code points in all, whose identifier has 32 marks in a row.
     let text = format!("\u{fb2c}{}", "\u{344}".repeat(15));
     let value = format.read(&text).unwrap();
     assert_eq!(value.chars().count(), 33);
     assert_eq!(
-        limit(format.write_str(&mut String::new(), &value).unwrap_err()).0,
+        limit(format.write(&mut String::new(), &value).unwrap_err()).0,
         Limit::MarksInARow
     );
 }

@@ -26,11 +26,11 @@ in every port; its patch is this port's own.
   `read_str` the text as given, borrowed; and `read_value` what a closure makes of the two.
   `try_read`, `try_read_str` and `try_read_value` answer `None` in place of an error and make none,
   and `is_valid` answers a boolean.
-- **Added: a write.** `write_str(sink, text)` appends a text that `read_str` reads, as given, to a
+- **Added: a write.** `write(sink, text)` appends a text that `read_str` reads, as given, to a
   `String` or a `Vec<u8>`, and refuses one it would refuse with the same error and appends nothing;
-  `is_writable_str` answers whether it would. `Sink` is sealed: those two types are the sinks. An
+  `is_writable` answers whether it would. `Sink` is sealed: those two types are the sinks. An
   identifier whose run of marks its form lengthened past 30 is refused `MARKS_IN_A_ROW` when
-  written, as a read of it is.
+  written, as a read of it is. It is `write`, with no suffix, since it is the format's one write.
 - The suite is the hub's at `2468269`, whose cases are those of `9e02ea5`.
 
 ## 1.1.0 - 2026-12-17

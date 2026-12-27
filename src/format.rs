@@ -263,20 +263,16 @@ impl IdentifierFormat {
     /// # Errors
     ///
     /// As [`read`](Self::read) of the text, with every index into it. Nothing is appended.
-    pub fn write_str<S: Sink>(
-        &self,
-        sink: &mut S,
-        text: &str,
-    ) -> Result<(), IdentifierParserError> {
+    pub fn write<S: Sink>(&self, sink: &mut S, text: &str) -> Result<(), IdentifierParserError> {
         self.judge(text.as_bytes(), true)
             .map_err(|fault| self.error(fault))?;
         sink.append(text);
         Ok(())
     }
 
-    /// Whether [`write_str`](Self::write_str) writes the text.
+    /// Whether [`write`](Self::write) writes the text.
     #[must_use]
-    pub fn is_writable_str(&self, text: &str) -> bool {
+    pub fn is_writable(&self, text: &str) -> bool {
         self.is_valid(text)
     }
 

@@ -84,7 +84,7 @@ fn a_length_is_refused_with_the_name_of_the_option_the_count_and_the_bound() {
         "Length { constraint: MaxLength, count: 4, bound: 3 }"
     );
     // A write of the text is refused with the same error, and a quiet read counts nothing.
-    assert_eq!(short.write_str(&mut String::new(), "abcd"), Err(error));
+    assert_eq!(short.write(&mut String::new(), "abcd"), Err(error));
     assert_eq!(short.try_read("abcd"), None);
     assert_eq!(Constraint::MinLength.to_string(), "min_length");
 }
