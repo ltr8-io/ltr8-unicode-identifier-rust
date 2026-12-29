@@ -287,14 +287,25 @@ Each is easy to break silently; the test that holds it is named.
   written and escaped). The text is in `Violation::code_point` alone, which the README says. A
   length refusal names the option and carries its figure in `bound`, and a limit refusal its
   figure and its index, each a count and no part of the text.
-- **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
-  too, but where a quick check cannot settle a run of five marks or more: NFC's and NFKC's check
-  then asks the dependency's form, and the fold folds, and their buffers of four take the heap
-  (`a_check_takes_the_heap_only_for_a_run_a_quick_check_cannot_settle`). **A text whose length is
+- **A read, a refusal and a judgement of a text in its form make no allocation where the form's
+  quick check settles the text**, on refused texts too: under `Nfc` and `Nfkc` where the quick
+  check of the whole text answers Yes or No, under `NfkcCasefold` where NFKC's answers Yes and no
+  character folds, and under the other four always
+  (`a_check_takes_no_heap_where_the_quick_check_settles_the_text`, over 200,000 generated texts).
+  Any other text may take the heap, in the dependency's buffers of four characters, and the
+  README's examples each do
+  (`a_check_may_take_the_heap_where_the_quick_check_leaves_the_text_open`).
+  The exact condition is the dependency's and is not promised. As observed, and not promised, of
+  `unicode-normalization` 0.1.26: under `Nfc` and `Nfkc` the text's quick check answers Maybe, and
+  at some character the non-starters pending since the last starter of the canonical
+  decomposition, and the characters of that character's own decomposition, reach five or more
+  together; under `NfkcCasefold` the quick answer is not taken, and the same holds of the text or
+  of the mapped NFD the fold composes. No test may hold that a text the quick check leaves open
+  allocates nothing. **A text whose length is
   known first is made in one allocation of its size, and a text a form makes is shrunk to its size
   before it is kept**: a value, a skeleton and a scope's names, each held in capacity and in bytes,
   and counted in allocations only where the size is known first. A long run of marks allocates by
-  doubling, never a mark (`allocations_are_counted`, which runs the five checks of
+  doubling, never a mark (`allocations_are_counted`, which runs the six checks of
   `tests/allocations.rs` in turn, since the tests of a file run at once and one counts another's
   allocations).
 - **Every public enum, and the errors' variants, are `#[non_exhaustive]`**, which a

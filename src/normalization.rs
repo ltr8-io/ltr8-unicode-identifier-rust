@@ -61,10 +61,13 @@ impl Normalization {
     /// Whether the text is in the form: the form of it is the same text. An empty text is in every
     /// form.
     ///
-    /// It allocates nothing but where a quick check cannot settle a run of five marks or more:
-    /// NFC and NFKC then compare the text with the dependency's form of it, and `NfkcCasefold`
-    /// folds it, and the dependency's buffers, of four characters, take the heap. `q` and five
-    /// U+0301 allocate so. `Nfd`, `Nfkd`, `None` and `AsciiCasefold` never allocate here.
+    /// It takes no heap where the form's quick check settles the text: under `Nfc` and `Nfkc`,
+    /// where the quick check of the whole text answers Yes or No; under `NfkcCasefold`, where
+    /// NFKC's quick check answers Yes and no character folds; under `Nfd`, `Nfkd`, `None` and
+    /// `AsciiCasefold`, always. So a text of ASCII takes none. Any other text may take the heap,
+    /// since the form is then compared with the dependency's, which keeps four characters on the
+    /// stack: `q` and five U+0301 allocate twice under NFC, and `q`, U+0301 and U+1F82 once. When
+    /// it does is the dependency's, and is not promised.
     #[must_use]
     pub fn is_normalized(self, text: &str) -> bool {
         match self {

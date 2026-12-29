@@ -32,8 +32,8 @@ in every port; its patch is this port's own.
   identifier whose run of marks its form lengthened past 30 is refused `MARKS_IN_A_ROW` when
   written, as a read of it is. It is `write`, with no suffix, since it is the format's one write.
 - `Normalization::NfkcCasefold.is_normalized` answers a text in NFKC that the fold maps nowhere
-  by NFKC's quick check, and does not fold it: it answers the same, and a run of more than four
-  marks such as `q` and five U+0316 no longer takes the heap.
+  by NFKC's quick check, and does not fold it: it answers the same, and a text such as `q` and
+  five U+0316 no longer takes the heap to be checked.
 - The suite is the hub's at `2468269`, whose cases are those of `9e02ea5`.
 
 ## 1.1.0 - 2026-12-17

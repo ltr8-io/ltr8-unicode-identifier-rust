@@ -121,20 +121,22 @@ character. `try_read`, `try_read_str`, `try_read_value`, `is_valid` and `is_writ
 error, count no length and find no index. A caller that wants an error of its own makes it from the
 library's, with `map_err` at the call, where it holds the text.
 
-A write is of a text, since an identifier is one: `write` appends the text as given where
-`read_str` reads it, and refuses it otherwise with the error a read gives, every index into it, and
-appends nothing. A value the format read is in the profile's form, and is written and read back to
-itself, with one exception: an identifier whose run of marks its form lengthened past 30 is refused
+A write is of a text, since an identifier is one: `write` appends the text as given where `read_str`
+reads it, and refuses it otherwise with the error a read gives, every index into it, and appends
+nothing. A value the format read is in the profile's form, and is written and read back to itself,
+with one exception: an identifier whose run of marks its form lengthened past 30 is refused
 `MARKS_IN_A_ROW` when written, as a read of it is, since the limit is of the text as written (the
 hub's `docs/answers.md`, Marks in a row). U+FB2C and 15 of U+0344 read under NFC, to an identifier
-of 32 marks in a row, which is not written; so do 66 of the hub's accepted cases, which the suite's
-reader counts. A `Sink` is a `String` or a `Vec<u8>`, and no other type: a write appends text, which
-it cannot take back from a writer that may fail. The write is `write` and its check `is_writable`,
-with no suffix: the format has one write, of its own type, and a suffix names a second write
-beside it.
+of 32 marks in a row, which is not written; so do 66 of the accepted cases of the hub's suite at
+`2468269`, the commit the suite's reader is pinned to, which the reader counts. A `Sink` is a
+`String` or a `Vec<u8>`, and no other type: a write appends text, which it cannot take back from a
+writer that may fail. The write is `write` and its check `is_writable`, with no suffix: the format
+has one write, of its own type, and a suffix names a second write beside it.
 
 The value is a `Cow<str>`, since Rust's `str` is the host's type for it: borrowed where the text is
-in its form, and made where the form changed it. Profiles, formats and every other
+in its form, and made where the form changed it. A format holds its profile, whose sets are on the
+heap, so it is `Clone` and not `Copy`, and is made at run time: there is no `STANDARD` const, and
+`IdentifierFormat::default()` is the format of no option set. Profiles, formats and every other
 type of the library are plain data, `Clone`, `Send`, `Sync`, `Eq` and `Hash`, but for the two
 builders, which are `Eq` and not `Hash`, and a scope of names, which keeps what it was given and is
 neither. Every public enum is `#[non_exhaustive]`, and so are the variants of the errors and the
@@ -395,18 +397,34 @@ keeps none of the spare. Where a format's form changes the text, each read and e
 value, since the lengths and the profile judge it, and makes nothing else: a quiet read, `is_valid`
 and `is_writable` build no error, count nothing and map no index.
 
-The exception is a run of marks that a quick check cannot settle. `Normalization::is_normalized`
-of NFC and NFKC answers by the quick check of `unicode-normalization` where it can, and otherwise
-compares the text with the dependency's form of it, whose buffers hold four characters before they
-take the heap. So a run of five marks or more of which one may compose, as `q` and five U+0301
-are, allocates there: twice under NFC or NFKC for five, six times for thirty, and in doubling steps
-after. `NfkcCasefold` answers by NFKC's quick check where no character folds, and otherwise folds,
-so it allocates for such a run as well, and for a run of five non-starters or more in a text that
-the fold changes. `Nfd`, `Nfkd`, `None` and `AsciiCasefold` never allocate to check. A format's
-reads and checks ask `is_normalized` first, so a text in its form with such a run allocates as it
-does, and `allocations_are_counted` holds each figure here. A check of the port's own over the
-dependency's per-character functions, with a buffer on the stack for a run, would take no heap for
-a run the format admits, which its limit holds to 63 non-starters in its form; it is not written.
+The exception is a text that the form's quick check leaves open. What is promised is this: a
+check takes no heap where the form's quick check settles the text. Under `Nfc` and `Nfkc` that is
+where the quick check of `unicode-normalization` answers Yes or No of the whole text; under
+`NfkcCasefold`, where NFKC's quick check answers Yes and no character folds; under `Nfd`, `Nfkd`,
+`None` and `AsciiCasefold`, always. So any text of ASCII takes none, and nor does any text whose
+characters the quick check all settles. The calls are `Normalization::is_normalized`, and a
+format's `is_valid`, `is_writable`, `try_read`, `try_read_str` and `try_read_value` of a text in
+its form. `a_check_takes_no_heap_where_the_quick_check_settles_the_text` holds it over 200,000
+generated texts under every form.
+
+Any other text may take the heap, since the check then compares the text with the dependency's
+form of it, which keeps four characters on the stack. When it does is the dependency's, and is not
+promised. These texts are in NFC and NFKC, and `is_normalized` of each allocates under both, as a
+format's checks and quiet reads of it do:
+
+| Text | Allocations |
+|---|---:|
+| U+1F82 U+1F82 U+1161 | 1 |
+| `q` U+0301 U+1F82 | 1 |
+| U+00E9, three U+0301, `a` | 1 |
+| `q`, two U+0301, U+AC01 | 1 |
+| `q`, four U+0301, `a` | 1 |
+| `q`, five U+0316, `_`, `q` U+0301 | 2 |
+| `q` and five U+0301 | 2 |
+| `q` and thirty U+0301 | 6 |
+
+Under `NfkcCasefold`, `A`, four U+0316 and `a` allocate twice to be checked, since `A` folds.
+`a_check_may_take_the_heap_where_the_quick_check_leaves_the_text_open` holds that each allocates.
 
 ## Requirements
 

@@ -248,9 +248,10 @@ impl IdentifierFormat {
     }
 
     /// Whether [`read`](Self::read) reads the text. It makes no error, counts no length and maps
-    /// no index. It makes the value where the form changes the text, as `read` does, and allocates
-    /// where [`Normalization::is_normalized`](crate::Normalization::is_normalized) does; else
-    /// nothing.
+    /// no index. It makes the value where the form changes the text, as `read` does. Of a text in
+    /// its form it takes no heap where the form's quick check settles the text, as
+    /// [`Normalization::is_normalized`](crate::Normalization::is_normalized) says, and may take it
+    /// where the quick check leaves the text open.
     #[must_use]
     pub fn is_valid<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> bool {
         self.judge(text.as_ref(), false).is_ok()
@@ -274,7 +275,7 @@ impl IdentifierFormat {
     }
 
     /// Whether [`write`](Self::write) writes the text. It is [`is_valid`](Self::is_valid) of it,
-    /// and allocates as that does.
+    /// and takes the heap where that does.
     #[must_use]
     pub fn is_writable(&self, text: &str) -> bool {
         self.is_valid(text)
