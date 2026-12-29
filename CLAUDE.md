@@ -211,7 +211,17 @@ Each is easy to break silently; the test that holds it is named.
   the value in code points**, beyond ASCII, of astral letters, and where the form lengthens or
   shortens it (`a_refusal_of_a_length_counts_the_value_in_code_points`). **A quiet read finds no
   index**: it allocates no more than the read of an accepted text of the same kind
-  (`allocations_are_counted`).
+  (`allocations_are_counted`). **The checks and the quiet reads answer as the reads and the write
+  do**, over generated texts and octets
+  (`the_checks_answer_as_the_reads_and_the_write_do_over_generated_texts`).
+  **A write changes nothing the sink held**, and a refused one leaves it as given
+  (`a_write_keeps_what_the_sink_held`). **A slice of a larger text is read as the text alone**,
+  under every form (`a_slice_of_a_larger_text_is_read_as_the_text_alone`), and an index counts
+  bytes past a character beyond U+FFFF and past octets of no UTF-8
+  (`an_index_counts_bytes_past_a_character_beyond_the_plane_and_octets_of_no_utf8`). The cases
+  that the hub's `main` holds and the suite's pin does not, the identifier read and written, a run
+  a form lengthens from either side, and a value written again with its count, are held by
+  `the_hubs_newer_cases_are_answered_as_they_state` until the reader reads version 3.
 - **A byte that is no UTF-8 is refused at the first that no character holds**, as
   `NotStartCharacter` at 0 and `NotIdentifierCharacter` after, with no value, for each octet in each
   place, by a decoder of Table 3-7 of the Unicode Standard that is not the standard library's

@@ -767,3 +767,327 @@ fn a_value_whose_form_has_more_marks_in_a_row_is_not_written() {
         Limit::MarksInARow
     );
 }
+
+fn of_form(form: Normalization) -> IdentifierFormat {
+    IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap()
+}
+
+/// Cases of the hub's `main`, at version 3 of the case format, that the suite's pin does not
+/// hold yet: the identifier read and written, a form that lengthens a run from either side, and a
+/// value written again after a refusal of its length, with its count.
+#[test]
+fn the_hubs_newer_cases_are_answered_as_they_state() {
+    // `choice-marks-in-a-row.as-written.3`: 16 marks as written, 32 in NFC.
+    let format = of_form(Normalization::Nfc);
+    let text = format!("q{}", "\u{344}".repeat(16));
+    let value = format.read(&text).unwrap();
+    assert_eq!(value, format!("q{}", "\u{308}\u{301}".repeat(16)));
+    format.write(&mut String::new(), &text).unwrap();
+    // `choice-marks-in-a-row.identifier-read.choice-marks-in-a-row.1`: refused as a text, at the
+    // run's first mark, and so not written.
+    let refusal = (Limit::MarksInARow, 30, 1);
+    assert_eq!(limit(format.read(&*value).unwrap_err()), refusal);
+    assert_eq!(
+        limit(format.write(&mut String::new(), &value).unwrap_err()),
+        refusal
+    );
+    assert!(!format.is_writable(&value));
+    // `choice-marks-in-a-row.letter-after.2`: U+0E33 after the run begins with a mark in NFKC, so
+    // 30 marks as written are 31 in the identifier, whose write is refused at the run's start.
+    let format = of_form(Normalization::Nfkc);
+    let text = format!("\u{e01}{}\u{e33}", "\u{e48}".repeat(30));
+    let value = format.read(&text).unwrap();
+    assert_eq!(value.chars().count(), 33);
+    assert_eq!(
+        limit(format.write(&mut String::new(), &value).unwrap_err()),
+        (Limit::MarksInARow, 30, 3)
+    );
+    // `.letter-after.1`: 29 marks as written, 30 in the identifier, which is written.
+    let text = format!("\u{e01}{}\u{e33}", "\u{e48}".repeat(29));
+    let value = format.read(&text).unwrap();
+    let mut written = String::new();
+    format.write(&mut written, &value).unwrap();
+    assert_eq!(format.read(&written).unwrap(), value);
+    // `choice-marks-in-a-row.three-marks.1` and `.3`: U+0CCB is three marks in NFD. Ten are 30,
+    // which reads as itself, and eleven are 33, which a write refuses.
+    let format = of_form(Normalization::Nfd);
+    let (ten, eleven) = (
+        format!("\u{c95}{}", "\u{ccb}".repeat(10)),
+        format!("\u{c95}{}", "\u{ccb}".repeat(11)),
+    );
+    let ten = format.read(&ten).unwrap();
+    assert_eq!(ten.chars().count(), 31);
+    assert_eq!(format.read(&*ten).unwrap(), ten);
+    let eleven = format.read(&eleven).unwrap();
+    assert_eq!(
+        limit(format.write(&mut String::new(), &eleven).unwrap_err()),
+        (Limit::MarksInARow, 30, 3)
+    );
+    // `identifiers-written.forms.2`: an identifier in its form reads as itself, borrowed.
+    let format = of_form(Normalization::Nfc);
+    assert!(matches!(
+        format.read("q\u{323}\u{307}"),
+        Ok(Cow::Borrowed("q\u{323}\u{307}"))
+    ));
+    // `choice-lengths.the-value-grown.4`: the count is the value's, 18 code points. Read again
+    // with the greatest `max_length`, the value is no identifier, so nothing is written again.
+    let profile = IdentifierProfile::builder()
+        .normalization(Normalization::Nfkc)
+        .build()
+        .unwrap();
+    let made = |min: Option<u64>, max: u64| {
+        let builder = IdentifierFormat::builder()
+            .profile(profile.clone())
+            .max_length(max);
+        min.map_or(builder.clone(), |min| builder.min_length(min))
+            .build()
+            .unwrap()
+    };
+    assert!(matches!(
+        made(None, 17).read("\u{fdfa}").unwrap_err(),
+        IdentifierParserError::Length {
+            constraint: Constraint::MaxLength,
+            count: 18,
+            bound: 17,
+            ..
+        }
+    ));
+    assert_eq!(
+        syntax(made(None, 2048).read("\u{fdfa}").unwrap_err()).0,
+        Rule::NotIdentifierCharacter
+    );
+    // `choice-lengths.one-of-4.4`: four U+20000 under a `min_length` of 5. Read again, the value
+    // is written under the case's options, and refused for the case's constraint and count.
+    let text = "\u{20000}".repeat(4);
+    let case = made(Some(5), 256);
+    let refused = case.read(&text).unwrap_err();
+    assert!(matches!(
+        refused,
+        IdentifierParserError::Length {
+            constraint: Constraint::MinLength,
+            count: 4,
+            bound: 5,
+            ..
+        }
+    ));
+    let value = made(None, 2048).read(&text).unwrap();
+    assert_eq!(case.write(&mut String::new(), &value), Err(refused));
+}
+
+/// A range of a larger text is a slice of it, read as the text alone would be: the same value,
+/// the same refusal at the same index from the slice's start, whatever stands on either side,
+/// under every form, and a form of a slice is the form of the text alone.
+#[test]
+fn a_slice_of_a_larger_text_is_read_as_the_text_alone() {
+    let texts = [
+        "name",
+        "cafe\u{301}",
+        "\u{10400}x",
+        "a\u{fdfa}",
+        "1a",
+        "a b",
+        "\u{1f600}",
+        "\u{10400}-",
+        "q\u{344}\u{344}",
+        "A\u{ad}b",
+    ];
+    let marks = format!("x{}", "\u{301}".repeat(31));
+    let sides = [
+        ("", ""),
+        ("\u{1f600}\u{e9}", "\u{301}\u{301}"),
+        ("\u{301}\u{301}\u{301}", "\u{10400}"),
+        ("a b ", " c"),
+    ];
+    for form in Normalization::ALL {
+        let format = of_form(*form);
+        for text in texts.iter().copied().chain([marks.as_str()]) {
+            for (before, after) in sides {
+                let larger = format!("{before}{text}{after}");
+                let slice = &larger[before.len()..before.len() + text.len()];
+                assert_eq!(format.read(slice), format.read(text), "{form:?} {larger:?}");
+                assert_eq!(format.read(slice.as_bytes()), format.read(text));
+                assert_eq!(format.is_valid(slice), format.is_valid(text));
+                let (mut one, mut other) = (String::from("<"), String::from("<"));
+                assert_eq!(
+                    format.write(&mut one, slice),
+                    format.write(&mut other, text)
+                );
+                assert_eq!(one, other);
+                assert_eq!(form.apply(slice), form.apply(text));
+                assert_eq!(form.is_normalized(slice), form.is_normalized(text));
+            }
+        }
+    }
+}
+
+/// An index counts bytes of the text given, and a count code points of the value, exactly: past a
+/// character beyond U+FFFF, and past octets that are no UTF-8, each maximal subpart of which counts
+/// one code point toward the input ceiling.
+#[test]
+fn an_index_counts_bytes_past_a_character_beyond_the_plane_and_octets_of_no_utf8() {
+    let format = format();
+    assert_eq!(
+        syntax(format.read("\u{10400}-").unwrap_err()),
+        (Rule::NotIdentifierCharacter, 4)
+    );
+    assert_eq!(
+        syntax(format.read(b"\xF0\x90\x90\x80\xF0\x9F").unwrap_err()),
+        (Rule::NotIdentifierCharacter, 4)
+    );
+    assert_eq!(
+        limit(
+            format
+                .read(&format!("\u{10400}{}", "\u{301}".repeat(31)))
+                .unwrap_err()
+        ),
+        (Limit::MarksInARow, 30, 4)
+    );
+    // `E2 82` is one code point, U+10400 another, and 8,190 letters make 8,192: the 8,193rd starts
+    // at byte 2 + 4 + 8,190.
+    let mut octets = b"\xE2\x82".to_vec();
+    octets.extend_from_slice("\u{10400}".as_bytes());
+    octets.extend_from_slice("a".repeat(8190).as_bytes());
+    assert!(
+        format
+            .read(&octets)
+            .is_err_and(|e| !matches!(e, IdentifierParserError::Limit { .. }))
+    );
+    octets.push(b'b');
+    assert_eq!(
+        limit(format.read(&octets).unwrap_err()),
+        (Limit::InputLength, 8192, 8196)
+    );
+}
+
+/// A write appends after what the sink held and changes none of it; a refused write leaves the
+/// sink as it was given, its length and its bytes, a `Vec<u8>` that holds octets of no UTF-8 too.
+#[test]
+fn a_write_keeps_what_the_sink_held() {
+    let format = format();
+    for text in [
+        "name",
+        "cafe\u{301}",
+        "",
+        "1a",
+        &"a".repeat(257),
+        &"a".repeat(8193),
+    ] {
+        let mut string = String::with_capacity(64);
+        string.push_str("h\u{e9}llo ");
+        let mut octets = b"\xFF\xFEok ".to_vec();
+        let (held, held_octets) = (string.clone(), octets.clone());
+        let answer = format.write(&mut string, text);
+        assert_eq!(format.write(&mut octets, text), answer);
+        assert_eq!(answer.is_ok(), format.is_writable(text));
+        if answer.is_ok() {
+            assert_eq!(string, format!("{held}{text}"));
+            assert_eq!(octets, [held_octets.as_slice(), text.as_bytes()].concat());
+        } else {
+            assert_eq!((string, octets), (held, held_octets), "{text:?}");
+        }
+    }
+}
+
+/// The checks and the quiet reads answer exactly as the reads and the write do, over generated
+/// texts of letters, marks, characters that a form changes or empties, and octets of no UTF-8,
+/// under each form and lengths that refuse some.
+#[test]
+fn the_checks_answer_as_the_reads_and_the_write_do_over_generated_texts() {
+    let pieces: [&[u8]; 24] = [
+        b"a",
+        b"Z",
+        b"_",
+        b"-",
+        b"1",
+        b" ",
+        b"\xFF",
+        b"\xE2\x82",
+        b"\xED\xA0\x80",
+        "\u{301}".as_bytes(),
+        "\u{316}".as_bytes(),
+        "\u{344}".as_bytes(),
+        "\u{ad}".as_bytes(),
+        "\u{200c}".as_bytes(),
+        "\u{200d}".as_bytes(),
+        "\u{e9}".as_bytes(),
+        "\u{fdfa}".as_bytes(),
+        "\u{fb2c}".as_bytes(),
+        "\u{10400}".as_bytes(),
+        "\u{ff21}".as_bytes(),
+        "\u{e33}".as_bytes(),
+        "\u{915}\u{94d}".as_bytes(),
+        "\u{ac00}".as_bytes(),
+        "\u{1100}\u{1161}".as_bytes(),
+    ];
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut formats = Vec::new();
+    for form in Normalization::ALL {
+        for (min, max) in [(0, 256), (2, 6), (0, 3)] {
+            formats.push(
+                IdentifierFormat::builder()
+                    .profile(
+                        IdentifierProfile::builder()
+                            .medial("-")
+                            .normalization(*form)
+                            .build()
+                            .unwrap(),
+                    )
+                    .min_length(min)
+                    .max_length(max)
+                    .build()
+                    .unwrap(),
+            );
+        }
+    }
+    let (mut read, mut refused) = (0, 0);
+    for _ in 0..20_000 {
+        let mut text = Vec::new();
+        let run = next() % 8 == 0;
+        for _ in 0..(next() % 9) {
+            text.extend_from_slice(pieces[(next() % pieces.len() as u64) as usize]);
+        }
+        if run {
+            text.extend_from_slice("\u{301}".repeat(28 + (next() % 5) as usize).as_bytes());
+        }
+        let format = &formats[(next() % formats.len() as u64) as usize];
+        let answer = format.read(&text);
+        if answer.is_ok() {
+            read += 1;
+        } else {
+            refused += 1;
+        }
+        assert_eq!(format.is_valid(&text), answer.is_ok(), "{text:?}");
+        assert_eq!(format.try_read(&text), answer.clone().ok());
+        assert_eq!(format.try_read_str(&text).is_some(), answer.is_ok());
+        assert_eq!(format.try_read_value(&text, |_, v| v), answer.clone().ok());
+        let Ok(text) = core::str::from_utf8(&text) else {
+            continue;
+        };
+        let mut sink = String::from("<");
+        let written = format.write(&mut sink, text);
+        assert_eq!(written.as_ref().err(), answer.as_ref().err());
+        assert_eq!(format.is_writable(text), written.is_ok());
+        if let Ok(value) = &answer {
+            let mut again = String::new();
+            assert_eq!(
+                format.is_writable(value),
+                format.write(&mut again, value).is_ok()
+            );
+        }
+    }
+    assert!(read > 1000 && refused > 1000, "{read} {refused}");
+}
