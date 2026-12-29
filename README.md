@@ -127,8 +127,8 @@ nothing. A value the format read is in the profile's form, and is written and re
 with one exception: an identifier whose run of marks its form lengthened past 30 is refused
 `MARKS_IN_A_ROW` when written, as a read of it is, since the limit is of the text as written (the
 hub's `docs/answers.md`, Marks in a row). U+FB2C and 15 of U+0344 read under NFC, to an identifier
-of 32 marks in a row, which is not written; so do 66 of the accepted cases of the hub's suite at
-`2468269`, the commit the suite's reader is pinned to, which the reader counts. A `Sink` is a
+of 32 marks in a row, which is not written; the 81 cases of the hub's
+`choice-marks-in-a-row.identifier-read` are such identifiers, each refused as a text. A `Sink` is a
 `String` or a `Vec<u8>`, and no other type: a write appends text, which it cannot take back from a
 writer that may fail. The write is `write` and its check `is_writable`, with no suffix: the format
 has one write, of its own type, and a suffix names a second write beside it.
@@ -443,7 +443,6 @@ cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo build --locked --target thumbv7m-none-eabi
 ./scripts/test-lowest.sh    # the tests, on the oldest dependencies that Cargo.toml admits
-./scripts/test-planted.sh   # the suite's reader fails on wrong answers planted in a copy
 ```
 
 The build for `thumbv7m-none-eabi` needs `rustup target add thumbv7m-none-eabi`. The suite and the

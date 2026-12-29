@@ -57,7 +57,6 @@ cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo build --locked --target thumbv7m-none-eabi    # a target with no standard library
 ./scripts/test-lowest.sh    # the tests, on the oldest dependencies that Cargo.toml admits
-./scripts/test-planted.sh   # the suite's reader fails on wrong answers planted in a copy
 ```
 
 CI runs the job on Rust 1.85, the oldest `Cargo.toml` admits, and on the newest released. A
@@ -76,10 +75,22 @@ fetched from unicode.org and held to a digest.
 iterates sorted collections alone, and CI regenerates it and fails on a difference. A new version of
 Unicode or a change to a table form is a change to the generator.
 
-`scripts/test-planted.sh` copies the suite with wrong answers in it three times, and fails unless
-the reader fails and names each one: the hub's four (`conformance/tools/ltr8cases.py plant`), one
-wrong answer of each member a case states (`scripts/plant-answers.py`), and a fault of layout in two
-files. The reader's own tests are in `tests/hub/main.rs`.
+The suite's reader is `tests/reader/`, the reader of case format version 3 that every Rust port
+shares: its files are the same bytes in each, name no library, and are copied, never edited here
+alone. `tests/hub/adapter.rs` is this port's adapter, the one file of the reader that names the
+library, and `tests/hub/counts.rs` the figures of a run at the pin, which the run holds exactly;
+`LTR8_WRITE_COUNTS=<file> cargo test --test hub` writes them after a change. The test `hub` has a
+runner of its own, which runs every test or none: a filter, `--skip`, `--exact` and `--ignored` fail
+the run. So `cargo test <filter>` fails, at the target `hub`, whatever the filter matches elsewhere;
+a filter is given to one target, as `cargo test --lib <filter>` or `cargo test --test <name>
+<filter>`, and `--shuffle` is taken. Its tests plant wrong answers in the port's answers, in the
+README and, through the hub's own tool (`conformance/tools/ltr8cases.py plant`), in a copy of the
+suite, and fail unless the reader fails; and each hold of the reader, turned off by its name, is
+proved by a plant that passes only then (`each_hold_turned_off_lets_a_plant_pass`). The hub's tool
+runs on the Python that `LTR8_HUB_TOOLS_PYTHON` names, or `python3`, which must be 3.13 or later; an
+older one fails the tests that ask it. A copy is made under the temporary directory, which `TMPDIR`
+names. The tests build at `opt-level = 1`, by `[profile.test]` in `Cargo.toml`, which changes no
+build a dependent makes.
 
 **Time and size are measured, and no test holds a clock but `tests/cost.rs`, which holds a ratio.**
 `cargo run --release --example measure`, and `scripts/measure-size.sh`, which sums the sections of
@@ -170,24 +181,23 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the 55 of `lone_surrogates`**, which the port
   declares it lacks: no `str` of Rust's holds a lone surrogate. The 296 of `octets` run, since a
-  read takes bytes that are no UTF-8, and the 110 of `joiners` run, since the host has the joiners.
-  The counts are asserted by family and in all (16 files, 2,211 cases, 2,156 run), and so is the
-  README's table of capabilities. The README's `## The limits` lists exactly `INPUT_LENGTH`, at
-  8,192, and `MARKS_IN_A_ROW`, at 30, each of `identifier`, and one ceiling of `max_length`, 2,048
-  over a default of 256; each limit it lists is a `Limit` of this port, and the 32 cases of
-  `INPUT_LENGTH`, 30 of which run, and the 117 of `MARKS_IN_A_ROW`, all of which run, are refused as
-  that limit with its figure and the index in bytes. The 6 cases that state a length below 0 run as
-  refusals of the options, since a `u64` cannot hold one. Every case is asked of every read, and of
-  the write where its text is a `str`: each answers as `read` does, a write appends the text as
-  given or refuses it with the read's error and appends nothing, and a value read is written and
-  read back to itself unless its form lengthened a run of marks past 30, which a write refuses:
-  66 accepted cases (`the_port_answers_every_case`). A case
-  of an option that the reader does not know fails (`a_case_of_an_option_not_known_fails`), a wrong
-  answer of each member is found (`a_wrong_answer_fails`, `scripts/test-planted.sh`), an index past
-  the end of its text is a fault of the suite (`an_index_past_the_end_of_its_text_is_a_fault`), an
-  unknown member of an answer is one (`an_unknown_member_of_an_answer_fails`), a suite not fetched
-  fails (`a_suite_that_is_not_fetched_fails`), and one of another version is refused by name
-  (`a_suite_of_another_version_is_refused_by_name`).
+  read takes bytes that are no UTF-8, and the 111 of `joiners`, 110 of which run, since the tables
+  have the joiners; the other holds a lone surrogate. The cases run and skipped, and every question
+  asked, are held exactly to `tests/hub/counts.rs` (17 files, 2,478 cases, 2,423 run), and so is the
+  README's table of capabilities to the cases each marks (`the_suite_passes`). The README's `## The
+  limits` lists exactly `INPUT_LENGTH`, at 8,192, and `MARKS_IN_A_ROW`, at 30, each of `identifier`,
+  and one ceiling of `max_length`, 2,048 over a default of 256; each limit it lists is a `Limit` of
+  this port, and the 32 cases of `INPUT_LENGTH`, 30 of which run, and the 198 of `MARKS_IN_A_ROW`,
+  all of which run, are refused as that limit with its figure and the index in bytes. The 6 cases
+  that state a length below 0 run as refusals of the options, since a `u64` cannot hold one, and the
+  run lists them under `NOT HELD`. Each case is asked of every entry point its shape requires, which
+  `tests/hub/adapter.rs` states and `tests/hub/counts.rs` counts exactly: every read of a text, its
+  octets and a range of each, every quiet read and check, the write of a text into a `String` and a
+  `Vec<u8>`, and the value of a refusal of a length read again and written. A wrong answer of each
+  entry point, a figure of a refusal, a write, a question left unasked and each plant of the hub's
+  tool are found (`tests/reader/hub_tests.rs`), and so is each hold of the reader turned off
+  (`each_hold_turned_off_lets_a_plant_pass`). Each read by a value function states that it hands its
+  function the text read beside the identifier.
 - **`min_length` and `max_length` count the value, in code points**, 256 by default and 2,048 at the
   upper bound, at each size and one more, for characters of one to four octets, for a text whose
   form makes the value shorter or longer, and for a value that the form empties
@@ -219,9 +229,9 @@ Each is easy to break silently; the test that holds it is named.
   under every form (`a_slice_of_a_larger_text_is_read_as_the_text_alone`), and an index counts
   bytes past a character beyond U+FFFF and past octets of no UTF-8
   (`an_index_counts_bytes_past_a_character_beyond_the_plane_and_octets_of_no_utf8`). The cases
-  that the hub's `main` holds and the suite's pin does not, the identifier read and written, a run
-  a form lengthens from either side, and a value written again with its count, are held by
-  `the_hubs_newer_cases_are_answered_as_they_state` until the reader reads version 3.
+  of the identifier read and written, a run a form lengthens from either side, and a value written
+  again with its count are held by `the_hubs_newer_cases_are_answered_as_they_state` as well as by
+  the suite.
 - **A byte that is no UTF-8 is refused at the first that no character holds**, as
   `NotStartCharacter` at 0 and `NotIdentifierCharacter` after, with no value, for each octet in each
   place, by a decoder of Table 3-7 of the Unicode Standard that is not the standard library's
