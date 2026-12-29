@@ -278,12 +278,15 @@ Each is easy to break silently; the test that holds it is named.
   length refusal names the option and carries its figure in `bound`, and a limit refusal its
   figure and its index, each a count and no part of the text.
 - **A read, a refusal and a judgement of a text in its form make no allocation**, on refused texts
-  too. **A text whose length is known first is made in one allocation of its size, and a text a
-  form makes is shrunk to its size before it is kept**: a value, a skeleton and a
-  scope's names, each held in capacity and in bytes, and counted in allocations only where the size
-  is known first. A long run of marks allocates by doubling, never a mark
-  (`allocations_are_counted`, which runs the four checks of `tests/allocations.rs` in turn, since
-  the tests of a file run at once and one counts another's allocations).
+  too, but where a quick check cannot settle a run of five marks or more: NFC's and NFKC's check
+  then asks the dependency's form, and the fold folds, and their buffers of four take the heap
+  (`a_check_takes_the_heap_only_for_a_run_a_quick_check_cannot_settle`). **A text whose length is
+  known first is made in one allocation of its size, and a text a form makes is shrunk to its size
+  before it is kept**: a value, a skeleton and a scope's names, each held in capacity and in bytes,
+  and counted in allocations only where the size is known first. A long run of marks allocates by
+  doubling, never a mark (`allocations_are_counted`, which runs the five checks of
+  `tests/allocations.rs` in turn, since the tests of a file run at once and one counts another's
+  allocations).
 - **Every public enum, and the errors' variants, are `#[non_exhaustive]`**, which a
   `compile_fail,E0004` or `compile_fail,E0639` doctest on each holds: those of `src/lib.rs`, and the
   four that `examples/generate.rs` writes on `Script`, `GeneralCategory`, `BidiClass` and

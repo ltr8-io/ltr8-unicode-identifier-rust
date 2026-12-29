@@ -355,6 +355,68 @@ fn a_refusal_in_a_long_text_forms_few_prefixes() {
     }
 }
 
+/// The one exception, held as the README states it: a run of five marks or more that a quick
+/// check cannot settle takes the heap in the dependency's buffers, of four characters, under NFC,
+/// NFKC and the fold, and nowhere else. A run that the quick check settles takes none, of any
+/// length and under every form. A format's checks and quiet reads of a text in its form allocate
+/// exactly as `is_normalized` does.
+fn a_check_takes_the_heap_only_for_a_run_a_quick_check_cannot_settle() {
+    use Normalization as N;
+    let opened = [N::Nfc, N::Nfkc, N::NfkcCasefold];
+    let format_of = |form: N| {
+        IdentifierFormat::builder()
+            .profile(
+                IdentifierProfile::builder()
+                    .normalization(form)
+                    .build()
+                    .unwrap(),
+            )
+            .build()
+            .unwrap()
+    };
+    // U+0301 may compose, so NFC's quick check leaves a run of it open; U+0316 composes with
+    // nothing, and the quick check settles it.
+    for (mark, open) in [("\u{301}", true), ("\u{316}", false)] {
+        for marks in [1, 4, 5, 6, 30, 60] {
+            let text = format!("q{}", mark.repeat(marks));
+            for form in Normalization::ALL {
+                let format = format_of(*form);
+                let (normalized, checked) = count(|| form.is_normalized(&text));
+                assert!(normalized, "{form:?} {marks}");
+                let heap = open && marks > 4 && opened.contains(form);
+                assert_eq!(checked > 0, heap, "{form:?} {mark:?} {marks}: {checked}");
+                for quiet in [
+                    count(|| format.is_valid(&text)),
+                    count(|| format.is_writable(&text)),
+                    count(|| format.try_read(&text).is_some()),
+                    count(|| format.try_read_str(&text).is_some()),
+                ] {
+                    // Past 30 marks the limit refuses the text before its form is asked.
+                    let read = marks <= 30;
+                    assert_eq!(
+                        quiet,
+                        (read, if read { checked } else { 0 }),
+                        "{form:?} {mark:?} {marks}"
+                    );
+                }
+            }
+        }
+    }
+    // The figures the README gives: twice for five, six times for thirty, under NFC and NFKC.
+    let (five, thirty) = (
+        format!("q{}", "\u{301}".repeat(5)),
+        format!("q{}", "\u{301}".repeat(30)),
+    );
+    for form in [N::Nfc, N::Nfkc] {
+        assert_eq!(count(|| form.is_normalized(&five)), (true, 2), "{form:?}");
+        assert_eq!(count(|| form.is_normalized(&thirty)), (true, 6), "{form:?}");
+    }
+    // The fold of a text that it changes is made, and its buffers take the heap for such a run.
+    let changed = format!("A{}", "\u{316}".repeat(5));
+    let (normalized, folded) = count(|| N::NfkcCasefold.is_normalized(&changed));
+    assert!(!normalized && folded > 0, "{folded}");
+}
+
 /// One test alone runs each in turn: the harness runs separate tests at once, on threads of one
 /// process, and what one allocates would be counted in another's window.
 #[test]
@@ -363,4 +425,5 @@ fn allocations_are_counted() {
     what_is_kept_holds_no_more_than_its_size();
     a_long_run_of_marks_allocates_by_doubling();
     a_refusal_in_a_long_text_forms_few_prefixes();
+    a_check_takes_the_heap_only_for_a_run_a_quick_check_cannot_settle();
 }

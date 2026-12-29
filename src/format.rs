@@ -247,7 +247,10 @@ impl IdentifierFormat {
             .map(|(text, identifier)| value(text, identifier))
     }
 
-    /// Whether [`read`](Self::read) reads the text. It makes no error.
+    /// Whether [`read`](Self::read) reads the text. It makes no error, counts no length and maps
+    /// no index. It makes the value where the form changes the text, as `read` does, and allocates
+    /// where [`Normalization::is_normalized`](crate::Normalization::is_normalized) does; else
+    /// nothing.
     #[must_use]
     pub fn is_valid<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> bool {
         self.judge(text.as_ref(), false).is_ok()
@@ -270,7 +273,8 @@ impl IdentifierFormat {
         Ok(())
     }
 
-    /// Whether [`write`](Self::write) writes the text.
+    /// Whether [`write`](Self::write) writes the text. It is [`is_valid`](Self::is_valid) of it,
+    /// and allocates as that does.
     #[must_use]
     pub fn is_writable(&self, text: &str) -> bool {
         self.is_valid(text)

@@ -286,9 +286,9 @@ line with it: no text takes more than time growing with its length, which `tests
 asking each question of the text that should cost it most, at two sizes. The dearest are a long run
 of marks (the form's buffer grows by doubling and the marks are sorted, in n log n), a character
 whose decomposition is long (U+FDFA is eighteen characters in NFKC), and a skeleton of such
-characters. The one place a read of text already in its form allocates is a run of more than four
-marks that the quick check cannot settle: the dependency's buffer then grows by doubling, which
-`allocations_are_counted` holds to tens of allocations for 100,000 marks.
+characters. The one place a read or a check of text already in its form allocates is a run of more
+than four marks that the quick check cannot settle: the dependency's buffer then grows by doubling,
+which `allocations_are_counted` holds to tens of allocations for 100,000 marks (Allocations, below).
 
 ## How much it costs
 
@@ -387,13 +387,26 @@ keys by low byte, a bucket by high byte, and the five versions' answers in one e
 the statics are about 270 KB.
 
 **Allocations.** A read, a refusal and a judgement of a text that is in its form allocate nothing,
-which `tests/allocations.rs` counts, on refused texts too. A text that is kept holds no
-more than its size: a value, a skeleton, and the name and skeleton in a
+which `tests/allocations.rs` counts, on refused texts too, but for the one exception below. A text
+that is kept holds no more than its size: a value, a skeleton, and the name and skeleton in a
 `ConfusableScope`. A text of known size, a copy or a name, is one allocation of it. A text a form
 or a skeleton makes is collected and then shrunk, so it takes the allocations of its growth and
-keeps none of the spare.
-A run of more than four marks that the quick check cannot settle makes the dependency's buffer grow
-by doubling, which the same test holds to tens of allocations for 100,000 marks.
+keeps none of the spare. Where a format's form changes the text, each read and each check makes the
+value, since the lengths and the profile judge it, and makes nothing else: a quiet read, `is_valid`
+and `is_writable` build no error, count nothing and map no index.
+
+The exception is a run of marks that a quick check cannot settle. `Normalization::is_normalized`
+of NFC and NFKC answers by the quick check of `unicode-normalization` where it can, and otherwise
+compares the text with the dependency's form of it, whose buffers hold four characters before they
+take the heap. So a run of five marks or more of which one may compose, as `q` and five U+0301
+are, allocates there: twice under NFC or NFKC for five, six times for thirty, and in doubling steps
+after. `NfkcCasefold` answers by NFKC's quick check where no character folds, and otherwise folds,
+so it allocates for such a run as well, and for a run of five non-starters or more in a text that
+the fold changes. `Nfd`, `Nfkd`, `None` and `AsciiCasefold` never allocate to check. A format's
+reads and checks ask `is_normalized` first, so a text in its form with such a run allocates as it
+does, and `allocations_are_counted` holds each figure here. A check of the port's own over the
+dependency's per-character functions, with a buffer on the stack for a run, would take no heap for
+a run the format admits, which its limit holds to 63 non-starters in its form; it is not written.
 
 ## Requirements
 
