@@ -42,6 +42,7 @@ pub const COUNTS: Counts = Counts {
         ("identifier: make", 2491),
         ("identifier: nothing to alter", 6656),
         ("identifier: nothing to alter of a write", 3968),
+        ("identifier: options refused at the step profile", 91),
         ("identifier: read again", 68),
         ("identifier: read again, nothing read", 24),
         (

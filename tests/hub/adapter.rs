@@ -288,7 +288,7 @@ fn make(options: Option<&Options>) -> Made<IdentifierFormat> {
     }
     let profile = match profile.build() {
         Ok(profile) => profile,
-        Err(error) => return Made::Refused(MadeRefusal::of(&error)),
+        Err(error) => return Made::Refused(MadeRefusal::of_step("profile", &error)),
     };
     match format.profile(profile).build() {
         Ok(format) => Made::Format(format),
@@ -343,7 +343,8 @@ fn identifier() -> Box<dyn Asks> {
         |_| Err("an identifier is a text, and no case states a value"),
         text_fields,
     );
-    f.options_refusal = "IncoherentProfile";
+    f.options_refusal = "ParserBuildError";
+    f.step_refusals = vec![("profile", "IncoherentProfile")];
     // The format of no option set, which is `Default` and no `const`: it holds its profile, whose
     // sets are on the heap.
     f.standard = Some(("default", IdentifierFormat::default()));
