@@ -189,8 +189,9 @@ Each is easy to break silently; the test that holds it is named.
   and one ceiling of `max_length`, 2,048 over a default of 256; each limit it lists is a `Limit` of
   this port, and the 32 cases of `INPUT_LENGTH`, 30 of which run, and the 198 of `MARKS_IN_A_ROW`,
   all of which run, are refused as that limit with its figure and the index in bytes. The 6 cases
-  that state a length below 0 run as refusals of the options, since a `u64` cannot hold one, and the
-  run lists them under `NOT HELD`. Each case is asked of every entry point its shape requires, which
+  that state a length below 0 (`options.lengths.2`, `.5`, `.6`, `.9`, `.12` and `.16`) build no
+  options, since a `u64` cannot hold one: the run counts them as asked nothing by a stated cause,
+  and lists them under `NOT HELD`. Each case is asked of every entry point its shape requires, which
   `tests/hub/adapter.rs` states and `tests/hub/counts.rs` counts exactly: every read of a text, its
   octets and a range of each, every quiet read and check, the write of a text into a `String` and a
   `Vec<u8>`, and the value of a refusal of a length read again and written. A wrong answer of each
