@@ -34,7 +34,8 @@ in every port; its patch is this port's own.
 - `Normalization::NfkcCasefold.is_normalized` answers a text in NFKC that the fold maps nowhere
   by NFKC's quick check, and does not fold it: it answers the same, and a text such as `q` and
   five U+0316 no longer takes the heap to be checked.
-- The suite is the hub's at `2468269`, whose cases are those of `9e02ea5`.
+- The suite is the hub's at `ec686f6`, of version 3 of the case format, read by the shared reader of
+  the Rust ports, `tests/reader/`, through this port's adapter.
 
 ## 1.1.0 - 2026-12-17
 
