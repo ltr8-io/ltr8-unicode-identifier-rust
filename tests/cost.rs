@@ -7,7 +7,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Base, IdentifierFormat, IdentifierParserError, IdentifierProfile, Normalization,
     RestrictionLevel, Script, Unicode, joiner_permitted,
 };
 
@@ -258,18 +258,15 @@ fn a_scope_of_many_names_costs_time_in_line_with_its_names() {
     assert!(ratio < BOUND, "{ratio:.1}");
     // The input ceiling holds work to its length: a text of 8,192 code points at most is put in a
     // form, whatever their octets, and a text over it is refused with none.
-    let parser = IdentifierParser::builder(IdentifierProfile::builder().build().unwrap())
+    let format = IdentifierFormat::builder()
+        .profile(IdentifierProfile::builder().build().unwrap())
         .max_length(2048)
         .build()
         .unwrap();
-    assert!(parser.parse(&"a".repeat(2049)).is_err());
-    assert!(parser.parse(&"\u{20000}".repeat(2049)).is_err());
-    let over = |text: String| {
-        matches!(
-            parser.parse(&text),
-            Err(IdentifierParserError::Limit { .. })
-        )
-    };
+    assert!(format.read(&"a".repeat(2049)).is_err());
+    assert!(format.read(&"\u{20000}".repeat(2049)).is_err());
+    let over =
+        |text: String| matches!(format.read(&text), Err(IdentifierParserError::Limit { .. }));
     assert!(over(format!("x{}", "\u{301}".repeat(8192))));
     assert!(over("\u{fdfa}".repeat(8193)));
     assert!(over(format!("x{}", "\u{301}".repeat(1 << 20))));

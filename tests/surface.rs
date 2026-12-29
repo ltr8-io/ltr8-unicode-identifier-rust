@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 
 use ltr8_unicode_identifier::{
-    Base, BidiClass, Collision, ConfusableScope, Constraint, GeneralCategory, IdentifierParser,
-    IdentifierParserBuilder, IdentifierParserError, IdentifierProfile, IdentifierProfileBuilder,
+    Base, BidiClass, Collision, ConfusableScope, Constraint, GeneralCategory, IdentifierFormat,
+    IdentifierFormatBuilder, IdentifierParserError, IdentifierProfile, IdentifierProfileBuilder,
     IncoherentProfile, JoiningType, Normalization, ParseScriptError, ParseVersionError,
     ParserBuildError, RestrictionLevel, Rule, Script, Unicode, UnicodeVersion, Violation,
 };
@@ -34,7 +34,7 @@ mod plain_bound {
 #[test]
 fn each_type_is_plain_data() {
     plain::<IdentifierProfile>();
-    plain::<IdentifierParser>();
+    plain::<IdentifierFormat>();
     plain::<IncoherentProfile>();
     plain::<IdentifierParserError>();
     plain::<Violation>();
@@ -56,7 +56,7 @@ fn each_type_is_plain_data() {
     // The builders and the scope are for one thread at a time, and may move between them.
     fn sendable<T: Clone + core::fmt::Debug + Send + Sync + UnwindSafe>() {}
     sendable::<IdentifierProfileBuilder>();
-    sendable::<IdentifierParserBuilder>();
+    sendable::<IdentifierFormatBuilder>();
     sendable::<ConfusableScope>();
 }
 
@@ -125,7 +125,7 @@ fn the_version_asked_of_the_library_is_the_one_of_the_tables() {
 }
 
 /// The names of the normal dependencies of a lock, which `cargo` writes in a form that is read here
-/// without a parser: a `[[package]]` block, a name, and a `dependencies` list of names.
+/// without a format: a `[[package]]` block, a name, and a `dependencies` list of names.
 fn lock_packages(lock: &str) -> Vec<(String, Vec<String>)> {
     lock.split("[[package]]")
         .skip(1)

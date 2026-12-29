@@ -7,7 +7,7 @@
 mod support;
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization, Rule,
+    Base, IdentifierFormat, IdentifierParserError, IdentifierProfile, Normalization, Rule,
 };
 use support::Random;
 
@@ -25,15 +25,16 @@ const FORMS: [Normalization; 6] = [
     Normalization::AsciiCasefold,
 ];
 
-fn parser_of(profile: IdentifierProfile, max_length: usize) -> IdentifierParser {
-    IdentifierParser::builder(profile)
+fn format_of(profile: IdentifierProfile, max_length: u64) -> IdentifierFormat {
+    IdentifierFormat::builder()
+        .profile(profile)
         .max_length(max_length)
         .build()
         .unwrap()
 }
 
-fn parser(form: Normalization) -> IdentifierParser {
-    parser_of(
+fn format(form: Normalization) -> IdentifierFormat {
+    format_of(
         IdentifierProfile::builder()
             .normalization(form)
             .build()
@@ -123,9 +124,9 @@ const REFUSED: [Refused; 23] = [
     ),
 ];
 
-/// What the parser refuses the text for, and where.
-fn syntax(parser: &IdentifierParser, text: &[u8]) -> (Rule, usize) {
-    match parser.parse(text).unwrap_err() {
+/// What the format refuses the text for, and where.
+fn syntax(format: &IdentifierFormat, text: &[u8]) -> (Rule, usize) {
+    match format.read(text).unwrap_err() {
         IdentifierParserError::Syntax { rule, index, .. } => (rule, index),
         other => panic!("{other:?} is no refusal of the syntax"),
     }
@@ -170,22 +171,22 @@ fn comes_back(form: Normalization, text: &str, index: usize, value_index: usize)
 fn a_refusal_in_the_form_is_at_the_character_written_that_it_came_from() {
     let mut forms = Vec::new();
     for row in &REFUSED {
-        let parser = parser(row.form);
+        let format = format(row.form);
         let text = row.text;
         let index = byte_of(text, row.index);
         // The refusal: as a string and as octets.
         assert_eq!(
-            syntax(&parser, text.as_bytes()),
+            syntax(&format, text.as_bytes()),
             (row.rule, index),
             "{text:?}"
         );
         assert!(matches!(
-            parser.parse(text).unwrap_err(),
+            format.read(text).unwrap_err(),
             IdentifierParserError::Syntax { rule, index: at, .. } if rule == row.rule && at == index
         ));
         // The value and the index into it are what the caller makes of the text.
         let value = row.form.apply(text);
-        let violation = parser.profile().violation(&value);
+        let violation = format.profile().violation(&value);
         let value_index = if row.rule == Rule::Empty {
             0
         } else {
@@ -202,7 +203,7 @@ fn a_refusal_in_the_form_is_at_the_character_written_that_it_came_from() {
             );
         }
         // A refusal holds the rule and the index, and shows no character.
-        let error = parser.parse(text).unwrap_err();
+        let error = format.read(text).unwrap_err();
         for shown in [
             error.to_string(),
             format!("{error:?}"),
@@ -218,7 +219,7 @@ fn a_refusal_in_the_form_is_at_the_character_written_that_it_came_from() {
     }
 }
 
-/// The longest value a parser reads, refused at its last character, which a scan of every prefix
+/// The longest value a format reads, refused at its last character, which a scan of every prefix
 /// normalizes 2,048 times. Every form changes the text: each composes `A` and U+030A, decomposes
 /// U+00C5 or folds `A`; the forms that decompose are given U+00C5 alone, which each makes two.
 #[test]
@@ -229,30 +230,30 @@ fn the_longest_value_is_refused_at_its_last_character() {
         } else {
             format!("{}a!", "A\u{30A}\u{C5}".repeat(682))
         };
-        let parser = parser(form);
-        let (rule, index) = syntax(&parser, text.as_bytes());
+        let format = format(form);
+        let (rule, index) = syntax(&format, text.as_bytes());
         assert_eq!(rule, NIC, "{form:?}");
         assert_eq!(index, text.len() - 1, "{form:?}");
         let value = form.apply(&text);
         assert!(value.chars().count() <= 2048, "{form:?}");
-        let found = parser.profile().violation(&value).unwrap();
+        let found = format.profile().violation(&value).unwrap();
         assert_eq!(found.index, Some(value.len() - 1), "{form:?}");
     }
 }
 
-/// A run the form reorders or composes as one is answered by its start, the longest a parser puts
+/// A run the form reorders or composes as one is answered by its start, the longest a format puts
 /// in a form, of 30 marks, included. U+0338 is reordered before every U+0301 and composes `=` into
 /// U+2260; and a profile that excludes U+0301 refuses the first of them once U+0323, of a lower
 /// class, is reordered before them all.
 #[test]
 fn a_long_run_the_form_makes_as_one_is_answered_by_its_start() {
-    let nfc = parser(Normalization::Nfc);
+    let nfc = format(Normalization::Nfc);
     let composed = format!("a={}\u{338}", "\u{301}".repeat(29));
     assert_eq!(syntax(&nfc, composed.as_bytes()), (NIC, 1));
     let value = Normalization::Nfc.apply(&composed);
     assert_eq!(value.chars().next_back(), Some('\u{301}'));
     assert_eq!(value.chars().nth(1), Some('\u{2260}'));
-    let no_acute = parser_of(
+    let no_acute = format_of(
         IdentifierProfile::builder()
             .exclude("\u{301}")
             .build()
@@ -284,11 +285,11 @@ fn the_form_of_a_longer_prefix_can_be_shorter() {
     // So the boundary after the three is the answer for a `!` after them, though the boundary
     // after the first two has a form that is too long to be one.
     let text = "\u{14C}\u{323}\u{328}!";
-    let parser = parser(Normalization::Nfc);
-    assert_eq!(syntax(&parser, text.as_bytes()), (NIC, text.len() - 1));
+    let format = format(Normalization::Nfc);
+    assert_eq!(syntax(&format, text.as_bytes()), (NIC, text.len() - 1));
     let value = Normalization::Nfc.apply(text);
     assert_eq!(
-        parser.profile().violation(&value).unwrap().index,
+        format.profile().violation(&value).unwrap().index,
         Some(value.len() - 1)
     );
     assert_eq!(three.len(), value.len() - 1);
@@ -486,9 +487,9 @@ fn a_random_text_is_refused_where_the_scan_of_every_prefix_refuses_it() {
         let text = random_text(&mut random, &pool, &admitted);
         for form in FORMS {
             for profile in &profiles {
-                let parser = parser_of(profile(form), 2048);
+                let format = format_of(profile(form), 2048);
                 let value = form.apply(&text).into_owned();
-                let (rule, index) = match parser.parse(&text) {
+                let (rule, index) = match format.read(&text) {
                     Ok(_) => {
                         read += 1;
                         continue;
@@ -507,7 +508,7 @@ fn a_random_text_is_refused_where_the_scan_of_every_prefix_refuses_it() {
                 if index >= 50 {
                     late += 1;
                 }
-                let value_index = parser
+                let value_index = format
                     .profile()
                     .violation(&value)
                     .and_then(|found| found.index)

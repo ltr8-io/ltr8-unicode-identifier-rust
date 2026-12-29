@@ -2,7 +2,7 @@
 #
 # Fetches what the build and the tests read, into the gitignored .references/ directory:
 #
-#   - the hub's conformance/ and ucd/, at one commit: the cases of the parser of identifiers, the
+#   - the hub's conformance/ and ucd/, at one commit: the cases of the format of identifiers, the
 #     tools that plant a wrong answer in a copy of them, and the Unicode data files that
 #     src/tables.rs is generated from. The commit is HUB_PIN, a full SHA and never a branch or a
 #     tag: the answers this library is held to, and the data it carries, change with a deliberate
@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-unicode-identifier"
-HUB_PIN="9e02ea5ffe2f373f890bf74befd6474ff93a67bc"
+HUB_PIN="2468269e349cbcefefb1b2b3c75ebefedf829363"
 
 NORMALIZATION_TEST_URL="https://www.unicode.org/Public/18.0.0/ucd/NormalizationTest.txt"
 NORMALIZATION_TEST_SHA256="25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3"

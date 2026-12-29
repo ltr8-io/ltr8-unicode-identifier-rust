@@ -1,7 +1,8 @@
 //! What allocates. A read of a text already in its form, a refusal of a text already in its
-//! form, a judgement, a property and a level allocate nothing, on refused texts too. A form that
-//! changes the text makes the value, and a skeleton makes its string: those are counted for what
-//! they are.
+//! form, a judgement, a property and a level allocate nothing, on refused texts too, where the
+//! form's quick check settles the text; where it leaves the text open, a check may take the heap.
+//! A form that changes the text makes the value, and a skeleton makes its string: those are
+//! counted for what they are.
 //!
 //! The count is of the process, so this stands alone in its file, and it holds the one `unsafe`
 //! of the repository: the system allocator, wrapped to count.
@@ -12,7 +13,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ltr8_unicode_identifier::{
-    Base, IdentifierParser, IdentifierParserError, IdentifierProfile, Normalization,
+    Base, IdentifierFormat, IdentifierParserError, IdentifierProfile, Normalization,
     RestrictionLevel, Script, Unicode, bidi_class, general_category, is_xid_continue,
     joiner_permitted,
 };
@@ -84,10 +85,11 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
             .build()
             .unwrap(),
     ];
-    let parsers: Vec<IdentifierParser> = profiles
+    let formats: Vec<IdentifierFormat> = profiles
         .iter()
         .map(|profile| {
-            IdentifierParser::builder(profile.clone())
+            IdentifierFormat::builder()
+                .profile(profile.clone())
                 .max_length(512)
                 .build()
                 .unwrap()
@@ -133,13 +135,13 @@ fn a_read_a_refusal_and_a_judgement_allocate_nothing() {
     let unicode = Unicode::latest();
     let (_, allocations) = count(|| {
         for (ti, text) in texts.iter().enumerate() {
-            for (pi, parser) in parsers.iter().enumerate() {
+            for (pi, format) in formats.iter().enumerate() {
                 let _ = pi;
                 // A refusal, or a read: a text already in its form is borrowed, and its refusal
                 // makes no value and maps no index. Those that the form changes put prefixes in
                 // it to find the index, and make the value to judge: they are counted below.
                 if !changed[pi][ti] {
-                    let _ = parser.parse(text).is_ok();
+                    let _ = format.read(text).is_ok();
                 }
             }
             let Ok(text) = core::str::from_utf8(text) else {
@@ -192,7 +194,8 @@ fn what_is_kept_holds_no_more_than_its_size() {
         .normalization(Normalization::Nfkc)
         .build()
         .unwrap();
-    let parser = IdentifierParser::builder(nfkc)
+    let format = IdentifierFormat::builder()
+        .profile(nfkc)
         .max_length(2048)
         .build()
         .unwrap();
@@ -231,11 +234,11 @@ fn what_is_kept_holds_no_more_than_its_size() {
     let wide = "\u{ff21}".repeat(600);
     let (value, _, bytes) = keep(|| Normalization::Nfkc.apply(&wide).into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
-    let (value, _, bytes) = keep(|| parser.parse(&wide).unwrap().into_owned());
+    let (value, _, bytes) = keep(|| format.read(&wide).unwrap().into_owned());
     assert_eq!((value.len(), value.capacity(), bytes), (600, 600, 600));
     // A refusal after a form holds no value: it keeps nothing, and its index is into the text, at
     // the '!' after 600 characters of 3 bytes. The prefix forms that find it are made and dropped.
-    let (error, allocations, bytes) = keep(|| parser.parse(&format!("{wide}!")).unwrap_err());
+    let (error, allocations, bytes) = keep(|| format.read(&format!("{wide}!")).unwrap_err());
     let IdentifierParserError::Syntax { index, .. } = error else {
         panic!("a refusal of the syntax")
     };
@@ -248,16 +251,17 @@ fn what_is_kept_holds_no_more_than_its_size() {
         (value.len(), value.capacity(), bytes),
         (19_801, 19_801, 19_801)
     );
-    let big = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::Nfkc)
-            .build()
-            .unwrap(),
-    )
-    .max_length(2048)
-    .build()
-    .unwrap();
-    let (error, _, bytes) = keep(|| big.parse(&long[..300]).unwrap_err());
+    let big = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::Nfkc)
+                .build()
+                .unwrap(),
+        )
+        .max_length(2048)
+        .build()
+        .unwrap();
+    let (error, _, bytes) = keep(|| big.read(&long[..300]).unwrap_err());
     assert!(matches!(error, IdentifierParserError::Syntax { .. }));
     assert_eq!(bytes, 0);
     let unicode = Unicode::latest();
@@ -316,24 +320,273 @@ fn a_long_run_of_marks_allocates_by_doubling() {
 /// to find its index, and not one for each code point: a scan of every prefix would make 8,192
 /// strings, and this is far under that.
 fn a_refusal_in_a_long_text_forms_few_prefixes() {
-    let parser = IdentifierParser::builder(
-        IdentifierProfile::builder()
-            .normalization(Normalization::NfkcCasefold)
-            .build()
-            .unwrap(),
-    )
-    .max_length(2048)
-    .build()
-    .unwrap();
+    let format = IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(Normalization::NfkcCasefold)
+                .build()
+                .unwrap(),
+        )
+        .max_length(2048)
+        .build()
+        .unwrap();
     // One letter, 8,190 soft hyphens that the form deletes, and the character refused.
     let text = format!("A{}!", "\u{AD}".repeat(8190));
     assert_eq!(text.chars().count(), 8192);
-    let (error, allocations) = count(|| parser.parse(&text).unwrap_err());
+    let (error, allocations) = count(|| format.read(&text).unwrap_err());
     let IdentifierParserError::Syntax { index, .. } = error else {
         panic!("a refusal of the syntax")
     };
     assert_eq!(index, text.len() - 1);
     assert!(allocations < 100, "{allocations}");
+    // A quiet read makes no error, and so forms no prefix to find an index: it allocates no more
+    // than the read of the text that ends in a letter, which is accepted.
+    let accepted = format!("A{}b", "\u{AD}".repeat(8190));
+    let (value, read) = count(|| format.try_read(&accepted).is_some());
+    assert!(value);
+    for quiet in [
+        count(|| format.try_read(&text).is_none()),
+        count(|| format.try_read_str(&text).is_none()),
+        count(|| format.try_read_value(&text, |_, _| ()).is_none()),
+        count(|| !format.is_valid(&text)),
+        count(|| !format.is_writable(&text)),
+    ] {
+        assert!(quiet.0);
+        assert!(quiet.1 <= read, "{} against {read}", quiet.1);
+    }
+}
+
+/// The format of the default profile in the form, of no length set.
+fn format_of(form: Normalization) -> IdentifierFormat {
+    IdentifierFormat::builder()
+        .profile(
+            IdentifierProfile::builder()
+                .normalization(form)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap()
+}
+
+/// The allocations of a format's checks and quiet reads of a text, each with its answer.
+fn quiet_counts(format: &IdentifierFormat, text: &str) -> [(bool, usize); 5] {
+    [
+        count(|| format.is_valid(text)),
+        count(|| format.is_writable(text)),
+        count(|| format.try_read(text).is_some()),
+        count(|| format.try_read_str(text).is_some()),
+        count(|| format.try_read_value(text, |_, _| ()).is_some()),
+    ]
+}
+
+/// Whether the form's quick check settles the text, as the README and `is_normalized` give it:
+/// under `Nfc` and `Nfkc` the quick check of the whole text answers Yes or No; under
+/// `NfkcCasefold` NFKC's quick check answers Yes and no character folds; under the other four,
+/// always.
+fn settled(form: Normalization, text: &str) -> bool {
+    use unicode_normalization::{IsNormalized, is_nfc_quick, is_nfkc_quick};
+    match form {
+        Normalization::Nfc => is_nfc_quick(text.chars()) != IsNormalized::Maybe,
+        Normalization::Nfkc => is_nfkc_quick(text.chars()) != IsNormalized::Maybe,
+        Normalization::NfkcCasefold => {
+            is_nfkc_quick(text.chars()) == IsNormalized::Yes
+                && text.chars().all(|c| {
+                    let one = c.to_string();
+                    Normalization::NfkcCasefold.apply(&one) == one.as_str()
+                })
+        }
+        _ => true,
+    }
+}
+
+/// The pieces of a generated text: marks of many classes, runs of them, characters that decompose
+/// to several, Hangul syllables and jamo, case pairs, compatibility characters and ASCII.
+const PIECES: &[&str] = &[
+    // Marks: some compose, some compose with nothing, of several classes.
+    "\u{301}",
+    "\u{300}",
+    "\u{316}",
+    "\u{327}",
+    "\u{323}",
+    "\u{307}",
+    "\u{344}",
+    "\u{345}",
+    "\u{5B0}",
+    "\u{E48}",
+    "\u{F71}",
+    "\u{F72}",
+    "\u{F74}",
+    "\u{F73}",
+    "\u{F77}",
+    "\u{FF9E}",
+    "\u{3099}",
+    "\u{94D}",
+    "\u{93C}",
+    "\u{20DD}",
+    "\u{1D165}",
+    "\u{AD}",
+    "\u{34F}",
+    "\u{200D}",
+    // Characters that decompose to several.
+    "\u{1F82}",
+    "\u{1D5}",
+    "\u{1E69}",
+    "\u{FB2C}",
+    "\u{1E9B}",
+    "\u{1FA}",
+    "\u{958}",
+    "\u{212B}",
+    "\u{2126}",
+    "\u{1D15E}",
+    "\u{F43}",
+    "\u{E9}",
+    "\u{C5}",
+    "\u{1E0B}",
+    "\u{390}",
+    // Hangul: syllables of two and three jamo, the jamo, and a compatibility jamo.
+    "\u{AC00}",
+    "\u{AC01}",
+    "\u{D7A3}",
+    "\u{1100}",
+    "\u{1161}",
+    "\u{11A8}",
+    "\u{3131}",
+    // Case pairs and characters that fold.
+    "A",
+    "a",
+    "Z",
+    "z",
+    "\u{C0}",
+    "\u{E0}",
+    "\u{391}",
+    "\u{3B1}",
+    "\u{3A3}",
+    "\u{3C3}",
+    "\u{3C2}",
+    "\u{130}",
+    "\u{131}",
+    "\u{DF}",
+    "\u{1E9E}",
+    "\u{212A}",
+    "\u{410}",
+    "\u{430}",
+    "\u{1C5}",
+    "\u{B5}",
+    "\u{17F}",
+    // Compatibility characters.
+    "\u{FB01}",
+    "\u{FDFA}",
+    "\u{FF21}",
+    "\u{FF41}",
+    "\u{2460}",
+    "\u{33A1}",
+    // ASCII and others.
+    "q",
+    "x",
+    "_",
+    "-",
+    "0",
+    "9",
+    "\u{4E00}",
+    "\u{10400}",
+    "\u{1F600}",
+];
+
+/// A check takes no heap where the form's quick check settles the text: `is_normalized` of any
+/// such text, and a format's checks and quiet reads of such a text in its form, over generated
+/// texts weighted to marks, under every form. This is what the README promises.
+fn a_check_takes_no_heap_where_the_quick_check_settles_the_text() {
+    const TEXTS: usize = 200_000;
+    let formats: Vec<_> = Normalization::ALL.iter().map(|f| format_of(*f)).collect();
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut below = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    let (mut settled_in_form, mut settled_not, mut open) = (0usize, 0usize, 0usize);
+    for _ in 0..TEXTS {
+        let mut text = String::new();
+        for _ in 0..1 + below(10) {
+            let piece = PIECES[below(PIECES.len())];
+            // A piece of the first 24, a mark, is often a run of one to eight.
+            let times = if below(3) == 0 && PIECES[..24].contains(&piece) {
+                1 + below(8)
+            } else {
+                1
+            };
+            text.push_str(&piece.repeat(times));
+        }
+        for (form, format) in Normalization::ALL.iter().zip(&formats) {
+            if !settled(*form, &text) {
+                open += 1;
+                continue;
+            }
+            let (normalized, checked) = count(|| form.is_normalized(&text));
+            assert_eq!(checked, 0, "{form:?} {text:?}");
+            if !normalized {
+                settled_not += 1;
+                continue;
+            }
+            settled_in_form += 1;
+            for (quiet, allocations) in quiet_counts(format, &text) {
+                assert_eq!(allocations, 0, "{form:?} {text:?} {quiet}");
+            }
+        }
+    }
+    println!(
+        "{TEXTS} texts under 7 forms: {settled_in_form} settled and in the form, \
+         {settled_not} settled and not, {open} left open, none of the settled allocating"
+    );
+    assert!(settled_in_form > 100_000 && settled_not > 100_000 && open > 10_000);
+}
+
+/// Where the quick check leaves the text open, a check may take the heap, since the dependency's
+/// normalization keeps four characters on the stack. The exact condition is the dependency's and
+/// is not promised; the README gives these texts as examples, each allocating. Each is in its
+/// form but `A`, four U+0316 and `a`, which the fold changes, and a format's checks and quiet
+/// reads of a text in its form allocate as `is_normalized` does.
+fn a_check_may_take_the_heap_where_the_quick_check_leaves_the_text_open() {
+    use Normalization as N;
+    let examples: [(N, String); 9] = [
+        (N::Nfc, "\u{1F82}\u{1F82}\u{1161}".into()),
+        (N::Nfc, "q\u{301}\u{1F82}".into()),
+        (N::Nfc, "\u{E9}\u{301}\u{301}\u{301}a".into()),
+        (N::Nfc, "q\u{301}\u{301}\u{AC01}".into()),
+        (N::Nfc, format!("q{}a", "\u{301}".repeat(4))),
+        (N::Nfc, format!("q{}_q\u{301}", "\u{316}".repeat(5))),
+        (N::NfkcCasefold, format!("A{}a", "\u{316}".repeat(4))),
+        (N::Nfc, format!("q{}", "\u{301}".repeat(5))),
+        (N::Nfc, format!("q{}", "\u{301}".repeat(30))),
+    ];
+    for (form, text) in &examples {
+        let forms: &[N] = if *form == N::Nfc {
+            &[N::Nfc, N::Nfkc]
+        } else {
+            &[N::NfkcCasefold]
+        };
+        for form in forms {
+            assert!(!settled(*form, text), "{form:?} {text:?}");
+            let (normalized, checked) = count(|| form.is_normalized(text));
+            assert!(checked > 0, "{form:?} {text:?}");
+            assert_eq!(normalized, *form != N::NfkcCasefold, "{form:?} {text:?}");
+            if !normalized {
+                continue;
+            }
+            let format = format_of(*form);
+            for (read, allocations) in quiet_counts(&format, text) {
+                assert!(read, "{form:?} {text:?}");
+                assert_eq!(allocations, checked, "{form:?} {text:?}");
+            }
+        }
+    }
+    // The figures the README gives: twice for five U+0301, six times for thirty.
+    for form in [N::Nfc, N::Nfkc] {
+        assert_eq!(count(|| form.is_normalized(&examples[7].1)), (true, 2));
+        assert_eq!(count(|| form.is_normalized(&examples[8].1)), (true, 6));
+    }
 }
 
 /// One test alone runs each in turn: the harness runs separate tests at once, on threads of one
@@ -344,4 +597,6 @@ fn allocations_are_counted() {
     what_is_kept_holds_no_more_than_its_size();
     a_long_run_of_marks_allocates_by_doubling();
     a_refusal_in_a_long_text_forms_few_prefixes();
+    a_check_takes_no_heap_where_the_quick_check_settles_the_text();
+    a_check_may_take_the_heap_where_the_quick_check_leaves_the_text_open();
 }

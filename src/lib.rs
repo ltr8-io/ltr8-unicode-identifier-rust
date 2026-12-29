@@ -2,7 +2,7 @@
 //! normalization forms, and UTS #39's skeletons, restriction levels and joiner contexts.
 //!
 //! The crate is `#![no_std]` and needs `alloc`, where a text is made, and so does its dependency
-//! ltr8-unicode-units, which counts a parser's lengths in code points.
+//! ltr8-unicode-units, which counts a format's lengths in code points.
 //!
 //! # What may grow
 //!
@@ -120,7 +120,7 @@
 //!
 //! ```
 //! use ltr8_unicode_identifier::{IdentifierParserError, Limit};
-//! fn f(error: IdentifierParserError) -> Option<(Limit, i64, usize)> {
+//! fn f(error: IdentifierParserError) -> Option<(Limit, u64, usize)> {
 //!     match error {
 //!         IdentifierParserError::Limit { limit, bound, index, .. } => Some((limit, bound, index)),
 //!         _ => None,
@@ -138,7 +138,7 @@
 //! fn kind(error: IdentifierParserError) -> u8 {
 //!     match error {
 //!         IdentifierParserError::Syntax { .. } => 0,
-//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Length { .. } => 1,
 //!         IdentifierParserError::Limit { .. } => 2,
 //!         _ => 99,
 //!     }
@@ -150,7 +150,7 @@
 //! fn kind(error: IdentifierParserError) -> u8 {
 //!     match error {
 //!         IdentifierParserError::Syntax { .. } => 0,
-//!         IdentifierParserError::Constraint { .. } => 1,
+//!         IdentifierParserError::Length { .. } => 1,
 //!         IdentifierParserError::Limit { .. } => 2,
 //!     }
 //! }
@@ -303,13 +303,14 @@ extern crate std;
 mod readme {}
 
 mod error;
+mod format;
 mod joiner;
 mod lookup;
 mod normalization;
-mod parser;
 mod profile;
 mod properties;
 mod scope;
+mod sink;
 #[rustfmt::skip]
 mod tables;
 mod unicode;
@@ -319,14 +320,15 @@ pub use error::{
     Constraint, IdentifierParserError, IncoherentProfile, Limit, ParseScriptError,
     ParseVersionError, ParserBuildError, Rule, Violation,
 };
+pub use format::{IdentifierFormat, IdentifierFormatBuilder};
 pub use joiner::joiner_permitted;
 pub use normalization::Normalization;
-pub use parser::{IdentifierParser, IdentifierParserBuilder};
 pub use profile::{Base, IdentifierProfile, IdentifierProfileBuilder};
 pub use properties::{
     ZWJ, ZWNJ, bidi_class, general_category, is_default_ignorable, is_id_continue, is_id_start,
     is_pattern_whitespace, is_virama, is_whitespace, is_xid_continue, is_xid_start, joining_type,
 };
 pub use scope::{Collision, ConfusableScope};
+pub use sink::Sink;
 pub use tables::{BidiClass, GeneralCategory, JoiningType, Script};
 pub use unicode::{RestrictionLevel, Unicode, UnicodeVersion};

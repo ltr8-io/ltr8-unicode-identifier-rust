@@ -3,6 +3,39 @@
 What each version of `ltr8-unicode-identifier` changed. Its `MAJOR.MINOR` is the project's, the same
 in every port; its patch is this port's own.
 
+## Unreleased
+
+- **Breaking: `IdentifierParser` and `IdentifierParserBuilder` are removed**, and
+  `IdentifierFormat` and `IdentifierFormatBuilder` take their place (ltr8-io/ltr8-io-standards#99).
+  `IdentifierParser::builder(profile).max_length(n).build()` is
+  `IdentifierFormat::builder().profile(profile).max_length(n).build()`, and `parser.parse(text)` is
+  `format.read(text)`. A format reads every text a parser of the same options read, to the same
+  identifier, and refuses every other with the same rule at the same index.
+- **Breaking: `IdentifierParserError::Constraint { constraint, bound: Option<usize> }` is
+  `IdentifierParserError::Length { constraint, count, bound }`**, with `count` the value's length
+  and `bound` the figure it was held to, both in code points and `u64`. Its `Display` gives both,
+  `"4 code points, longer than max_length, 3"`, and holds no character of the text.
+- **`IdentifierParserError` is `Copy`**, as every field of it is.
+- **Breaking: `IdentifierParserError::Limit`'s `bound` is a `u64`**, in place of an `i64`.
+- **Breaking: `min_length` and `max_length` take a `u64`**, in place of a `usize`, and the
+  format's accessors answer one.
+- **Added: `IdentifierFormat`.** `IdentifierFormat::default()` is the format of no option set,
+  UAX #31's default identifier in NFC of 0 to 256 code points, and `IdentifierFormat::builder()`
+  sets `profile`, `min_length` and `max_length`, with the accessors `profile()`, `min_length()` and
+  `max_length()` answering what is in force. `read` answers the identifier, a `Cow<str>`;
+  `read_str` the text as given, borrowed; and `read_value` what a closure makes of the two.
+  `try_read`, `try_read_str` and `try_read_value` answer `None` in place of an error and make none,
+  and `is_valid` answers a boolean.
+- **Added: a write.** `write(sink, text)` appends a text that `read_str` reads, as given, to a
+  `String` or a `Vec<u8>`, and refuses one it would refuse with the same error and appends nothing;
+  `is_writable` answers whether it would. `Sink` is sealed: those two types are the sinks. An
+  identifier whose run of marks its form lengthened past 30 is refused `MARKS_IN_A_ROW` when
+  written, as a read of it is. It is `write`, with no suffix, since it is the format's one write.
+- `Normalization::NfkcCasefold.is_normalized` answers a text in NFKC that the fold maps nowhere
+  by NFKC's quick check, and does not fold it: it answers the same, and a text such as `q` and
+  five U+0316 no longer takes the heap to be checked.
+- The suite is the hub's at `2468269`, whose cases are those of `9e02ea5`.
+
 ## 1.1.0 - 2026-12-17
 
 The first release. It answers UAX #31's identifier characters and profiles, UAX #15's

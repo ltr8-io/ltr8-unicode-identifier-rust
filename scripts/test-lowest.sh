@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Runs the tests on the oldest dependencies that Cargo.toml admits: serde_json, which reads the suite
-# for the tests; ltr8-unicode-units at 1.0.0, which counts a parser's lengths; and
+# for the tests; ltr8-unicode-units at 1.0.0, which counts a format's lengths; and
 # unicode-normalization at 0.1.26, the first that holds Unicode 18.0. Its own tinyvec is taken at
 # 1.6.0, which the tests have run on. Cargo.lock holds the newest that builds on Rust 1.85.
 #

@@ -60,6 +60,14 @@ impl Normalization {
 
     /// Whether the text is in the form: the form of it is the same text. An empty text is in every
     /// form.
+    ///
+    /// It takes no heap where the form's quick check settles the text: under `Nfc` and `Nfkc`,
+    /// where the quick check of the whole text answers Yes or No; under `NfkcCasefold`, where
+    /// NFKC's quick check answers Yes and no character folds; under `Nfd`, `Nfkd`, `None` and
+    /// `AsciiCasefold`, always. So a text of ASCII takes none. Any other text may take the heap,
+    /// since the form is then compared with the dependency's, which keeps four characters on the
+    /// stack: `q` and five U+0301 allocate twice under NFC, and `q`, U+0301 and U+1F82 once. When
+    /// it does is the dependency's, and is not promised.
     #[must_use]
     pub fn is_normalized(self, text: &str) -> bool {
         match self {
@@ -77,7 +85,9 @@ impl Normalization {
             Normalization::Nfkd => settled(is_nfkd_quick(text.chars()), || {
                 text.chars().eq(text.chars().nfkd())
             }),
-            Normalization::NfkcCasefold => text.chars().eq(folded(text)),
+            Normalization::NfkcCasefold => {
+                is_its_own_fold_quick(text) || text.chars().eq(folded(text))
+            }
         }
     }
 
@@ -112,6 +122,15 @@ fn settled(quick: IsNormalized, slow: impl FnOnce() -> bool) -> bool {
     }
 }
 
+/// Whether the quick check of NFKC says yes and `NFKC_CF` maps every character to itself, which
+/// makes the text its own fold: the mapping then changes no character of its NFD, and the NFC of
+/// that is the text, which is in NFKC. Settling it so spares the fold, whose buffers take the heap
+/// for a run of more than four marks. Where it says no, the fold is asked.
+fn is_its_own_fold_quick(text: &str) -> bool {
+    is_nfkc_quick(text.chars()) == IsNormalized::Yes
+        && text.chars().all(|c| tables::nfkc_cf(c as u32).is_none())
+}
+
 /// `toNFKC_Casefold(NFD(text))`, a character at a time.
 fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().nfd().flat_map(Mapped::of).nfc()
@@ -141,5 +160,76 @@ impl Iterator for Mapped {
             Mapped::One(one) => one.take(),
             Mapped::Many(many) => many.next().copied(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::String;
+
+    use super::{folded, is_its_own_fold_quick};
+
+    /// The quick answer is yes only of a text that is its own fold: of every code point alone, of
+    /// each after a letter, and of random texts of letters, marks of each order and characters
+    /// that the fold maps.
+    #[test]
+    fn the_quick_answer_of_the_fold_is_yes_only_of_its_own_fold() {
+        let own_fold = |text: &str| text.chars().eq(folded(text));
+        let mut settled = 0;
+        for c in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            for text in [String::from(c), alloc::format!("a{c}")] {
+                if is_its_own_fold_quick(&text) {
+                    settled += 1;
+                    assert!(own_fold(&text), "U+{:04X}", c as u32);
+                }
+            }
+        }
+        assert!(settled > 1_000_000, "{settled}");
+        let pieces = [
+            "a",
+            "q",
+            "A",
+            "\u{e9}",
+            "\u{c9}",
+            "\u{301}",
+            "\u{316}",
+            "\u{327}",
+            "\u{344}",
+            "\u{345}",
+            "\u{5b0}",
+            "\u{e48}",
+            "\u{ad}",
+            "\u{1100}",
+            "\u{1161}",
+            "\u{ac00}",
+            "\u{fdfa}",
+            "\u{ff21}",
+            "\u{1e9e}",
+            "\u{3b9}",
+            "\u{10400}",
+            "\u{0f73}",
+            "\u{0f71}",
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (mut yes, mut no) = (0, 0);
+        for _ in 0..200_000 {
+            let length = 1 + (next() % 12) as usize;
+            let text: String = (0..length)
+                .map(|_| pieces[(next() % pieces.len() as u64) as usize])
+                .collect();
+            if is_its_own_fold_quick(&text) {
+                yes += 1;
+                assert!(own_fold(&text), "{text:?}");
+            } else {
+                no += 1;
+            }
+        }
+        assert!(yes > 1000 && no > 1000, "{yes} {no}");
     }
 }
