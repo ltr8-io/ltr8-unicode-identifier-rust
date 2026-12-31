@@ -3,7 +3,7 @@
 What each version of `ltr8-unicode-identifier` changed. Its `MAJOR.MINOR` is the project's, the same
 in every port; its patch is this port's own.
 
-## Unreleased
+## 1.2.0 - YYYY-MM-DD
 
 - **Breaking: `IdentifierParser` and `IdentifierParserBuilder` are removed**, and
   `IdentifierFormat` and `IdentifierFormatBuilder` take their place (ltr8-io/ltr8-io-standards#99).

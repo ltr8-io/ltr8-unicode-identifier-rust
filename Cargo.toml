@@ -1,6 +1,6 @@
 [package]
 name = "ltr8-unicode-identifier"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Unicode identifiers and their security for Rust: UAX #31 profiles, UAX #15 normalization forms, and UTS #39 skeletons and restriction levels"

@@ -22,7 +22,7 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-ltr8-unicode-identifier = "1.1"
+ltr8-unicode-identifier = "1.2"
 ```
 
 ## Use
